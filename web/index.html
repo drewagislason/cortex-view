@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#04060d">
+<title>The Cortex - visualization</title>
+<!-- All paths are relative: this folder can be uploaded as-is to any static host, in any subfolder. -->
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<!-- top bar: status (left), clock (center) -->
+<header id="topbar">
+  <div id="status" class="panel" data-ui="status">
+    <div class="title">THE&nbsp;CORTEX</div>
+    <div class="status-row">
+      <span id="pill" class="pill">idle</span>
+      <button id="btn-open" class="btn small" title="Play a recorded .ndjson replay file">Open replay&hellip;</button>
+      <input id="file" type="file" accept=".ndjson,.jsonl,.json,.txt,application/x-ndjson,application/json,text/plain" hidden>
+    </div>
+    <div id="srcinfo" class="muted tiny"></div>
+  </div>
+
+  <div id="clockbox" class="panel" data-ui="clock">
+    <div id="clock-date">--</div>
+    <div id="clock-sub" class="muted"></div>
+  </div>
+</header>
+
+<!-- time controls -->
+<div id="time" class="panel row" data-ui="time">
+  <button id="t-play" class="btn" title="Pause / resume the sim clock (this browser only)">&#10073;&#10073;</button>
+  <button id="t-back" class="btn" title="Step back">&#8722;</button>
+  <button id="t-fwd" class="btn" title="Step forward">+</button>
+  <select id="t-step" title="Step size">
+    <option value="1">1 s</option><option value="60">1 min</option><option value="3600">1 h</option><option value="86400">1 d</option><option value="2592000">30 d</option>
+  </select>
+  <select id="t-rate" title="Sim seconds per wall second"></select>
+  <span id="t-local" class="badge" hidden title="You changed the clock in this browser. A new clock command from the source overrides it.">local <a href="#" id="t-sync">sync</a></span>
+</div>
+
+<!-- side panel: view, layers, info -->
+<aside id="side">
+  <button id="side-toggle" class="btn" aria-label="Show or hide view controls">&#9881; View</button>
+  <div id="side-body">
+    <section id="viewpanel" class="panel" data-ui="view">
+      <div class="panel-title">View</div>
+      <div class="row">
+        <button id="v-zout" class="btn" title="Zoom out">&#8722;</button>
+        <input id="v-zoom" type="range" min="0" max="1000" step="1" title="Zoom (log scale, pixels per AU)">
+        <button id="v-zin" class="btn" title="Zoom in">+</button>
+      </div>
+      <label class="slider"><span>Tilt</span><input id="v-tilt" type="range" min="-90" max="90" step="1"><output id="o-tilt">0&deg;</output></label>
+      <label class="slider"><span>Rotate</span><input id="v-rot" type="range" min="-180" max="180" step="1"><output id="o-rot">0&deg;</output></label>
+      <div class="row wrap">
+        <button id="v-fit" class="btn" title="Fit everything in view">Fit</button>
+        <button id="v-top" class="btn" title="Top-down on the ecliptic">Top</button>
+        <button id="v-obl" class="btn" title="Oblique 3D view">3D</button>
+        <canvas id="gizmo" width="56" height="56" title="Axes: x red, y green, z blue"></canvas>
+      </div>
+      <label class="slider"><span>Follow</span><select id="v-follow"><option value="">(none)</option></select></label>
+    </section>
+    <section id="layers" class="panel row wrap" data-ui="layers">
+      <button class="chip" data-layer="orbits">Orbits</button>
+      <button class="chip" data-layer="paths">Paths</button>
+      <button class="chip" data-layer="trails">Trails</button>
+      <button class="chip" data-layer="labels">Labels</button>
+      <button class="chip" data-layer="grid">Grid</button>
+    </section>
+    <section id="info" class="panel" data-ui="info" hidden></section>
+  </div>
+</aside>
+
+<!-- legend -->
+<section id="legend" class="panel" data-ui="legend">
+  <button id="legend-toggle" class="linkish">Legend</button>
+  <div id="legend-body"></div>
+</section>
+
+<!-- active transmissions -->
+<section id="txlist" class="panel" data-ui="transmissions" hidden></section>
+
+<!-- replay bar -->
+<div id="replaybar" class="panel row" data-ui="replay" hidden>
+  <button id="r-play" class="btn">&#9654;</button>
+  <button id="r-restart" class="btn" title="Back to start">&#8634;</button>
+  <input id="r-slider" type="range" min="0" max="1000" value="0">
+  <span id="r-time" class="mono">0:00 / 0:00</span>
+  <select id="r-speed" title="Replay speed">
+    <option value="0.25">0.25&times;</option><option value="0.5">0.5&times;</option><option value="1" selected>1&times;</option>
+    <option value="2">2&times;</option><option value="4">4&times;</option><option value="8">8&times;</option><option value="16">16&times;</option>
+  </select>
+</div>
+
+<div id="toast" hidden></div>
+<div id="drop" hidden>Drop an .ndjson replay file here</div>
+
+<script src="cortex-core.js"></script>
+<script src="cortex-view.js"></script>
+<script src="cortex-app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Stylised Mars (example sprite, not a photo): used when you zoom in close -->
+  <defs>
+    <radialGradient id="body" cx="36%" cy="32%" r="78%"><stop offset="0" stop-color="#f4b48a"/><stop offset="0.55" stop-color="#c8643a"/><stop offset="1" stop-color="#6e2a17"/></radialGradient>
+    <radialGradient id="shade" cx="30%" cy="28%" r="85%"><stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.55"/></radialGradient>
+    <clipPath id="disc"><circle cx="128" cy="128" r="120"/></clipPath>
+  </defs>
+  <circle cx="128" cy="128" r="120" fill="url(#body)"/>
+  <g clip-path="url(#disc)" fill="#7b3519" fill-opacity="0.55">
+    <path d="M30 120 C60 90 90 110 120 100 C150 92 170 120 150 140 C120 160 80 150 50 160 C30 150 20 135 30 120Z"/>
+    <path d="M150 60 C180 50 215 70 220 100 C205 95 190 105 170 95 C155 85 145 75 150 60Z"/>
+    <path d="M90 180 C120 170 150 185 160 205 C130 215 100 210 90 180Z"/>
+  </g>
+  <g clip-path="url(#disc)" fill="none" stroke="#5a230f" stroke-opacity="0.5" stroke-width="3" stroke-linecap="round">
+    <path d="M60 140 C90 135 120 150 160 142"/>
+  </g>
+  <ellipse cx="128" cy="22" rx="46" ry="14" fill="#fff" fill-opacity="0.9" clip-path="url(#disc)"/>
+  <ellipse cx="128" cy="240" rx="30" ry="9" fill="#fff" fill-opacity="0.75" clip-path="url(#disc)"/>
+  <circle cx="128" cy="128" r="120" fill="url(#shade)"/>
+</svg>

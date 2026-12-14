@@ -1,0 +1,127 @@
+# The Cortex visualization (prototype, API v0.1)
+
+A web page that shows a DTN-style solar-system scene: planets and moons on orbits, spacecraft on
+waypoint paths, relays, links that light up or flash, and light-speed transmission pulses, with a
+sim clock you can speed up, slow down, pause and step.
+
+You drive it with **commands** (small JSON messages), from curl, a simulator, a recorded file, or the browser console.
+
+* **The viewer is pure static HTML / CSS / JS** (`web/`), no build step, no CDN, no server code. It holds all the scene logic.
+* **The relay** (optional, not included yet) is a thin HTTP server that receives commands, stamps them and forwards them to browsers.
+* The **API** can be found in `docs/cortex-view-API.md`
+
+## Folder Layout
+
+```
+README.md                 this file
+docs/
+  cortex-view-api.md      the specification (start here)
+web/                      the viewer: upload this folder as it is
+  index.html style.css
+  cortex-core.js          scene model: objects, orbits, paths, clock, links, transmissions (no DOM; also runs in Node)
+  cortex-view.js          canvas drawing, 3D camera, mouse / touch gestures
+  cortex-app.js           data sources (live / poll / replay), on-screen controls, window.cortex
+  img/                    two example sprites (level-of-detail demo)
+  demo/demo.ndjson        a recorded demo run for replay mode
+examples/
+  demo.sh                 builds a demo scene with curl against a relay
+  horizons.sh             fetches real NASA/JPL Horizons positions and sends them as a path
+tests/
+  core.test.js            unit tests (Node 18+, no packages)
+  relay-conformance.sh    checks that a relay follows API.md (bash + curl)
+```
+
+## Try it in 30 seconds (no relay, no install)
+
+The recorded demo plays from any static file server (Python is only used here as a one-liner file server):
+
+```bash
+cd web && python3 -m http.server 8000
+# open  http://localhost:8000/index.html?replay=demo/demo.ndjson
+```
+
+or just open `web/index.html` by double-click and use **Open replay…** (or drag `web/demo/demo.ndjson` onto the page). The file picker works
+from `file://`; `?replay=URL` needs the page to be served over http(s) because browsers do not let `file://` pages fetch files.
+
+The demo shows Earth, Moon, Mars (with a simple and a detailed sprite that swap as you zoom), Jupiter and Ganymede, two relays 120° ahead and
+behind Earth, a spacecraft, and a transmission Earth → Relay A → Mars, because the direct Earth–Mars link is "blocked by the Sun".
+**The orbits are made-up examples, not real ephemeris.**
+
+## Three ways to feed the viewer
+
+| Mode | URL | Needs |
+|---|---|---|
+| Replay | `index.html?replay=demo/demo.ndjson` or the **Open replay…** button | a `.ndjson` file |
+| Poll | `index.html?poll=https://host/commands.ndjson&interval=5` | a file that you append to and re-upload (sftp is fine) |
+| Live | `index.html?server=http://localhost:8080` (or open the viewer from the relay itself) | a relay speaking [`API.md`](API.md) §4 |
+
+Plus the browser console: `cortex.send({type:'view.set', data:{tilt:55}})`. Details of all modes, the file formats and `?hide=` are in API.md §5–6.
+
+### Uploading to IONOS (or any static host)
+Upload the **contents of `web/`** to a folder on the host (sftp is fine). It uses relative paths only, so it works from any subfolder. Then open
+`https://yourdomain/folder/index.html?replay=demo/demo.ndjson`. On a plain static host the live mode has no relay to talk to; use replay or
+poll. (The page tries `api/events` on its own origin once at startup; on a static host that is one harmless 404 in the console.)
+Do not upload `examples/` or `tests/`.
+
+## Using a live relay (once it exists)
+
+```bash
+<relay> --listen 127.0.0.1:8080 --web web --record run.ndjson     # whatever the implementation's command line is
+# open  http://127.0.0.1:8080/
+./examples/demo.sh                      # builds the demo scene with curl; add "tour" to also drive the camera
+tests/relay-conformance.sh              # checks the relay against API.md (about 50 checks)
+curl localhost:8080/api/log > run.ndjson    # save the session as a replay file
+```
+
+`CORTEX=http://host:port` tells `demo.sh`, `horizons.sh` and the conformance script where the relay is.
+
+Quick taste of the API:
+
+```bash
+curl -X PUT  localhost:8080/api/objects/earth -d "{kind:'planet', orbit:{a:1, period:'365.256d'}}"      # JSON5 is fine
+curl -X PUT  localhost:8080/api/objects/mars  -d '{"kind":"planet","orbit":{"a":1.524,"period":"686.98d"}}'
+curl -X PUT  localhost:8080/api/clock         -d '{rate:"1d/s"}'
+curl -X POST localhost:8080/api/transmissions -d '{"from":"earth","to":"mars"}'    # takes light-time to arrive
+```
+
+### Running the viewer from a different place than the relay
+`?server=http://localhost:8080` works from any page if the relay sends CORS headers (the spec requires it). Browser limits, from vendor
+documentation, **not tested on every browser here**:
+
+* An **https** page talking to an **http** relay is mixed content. Chrome and Firefox allow it for `localhost` / `127.0.0.1`, but **Chrome 142+**
+  asks the user for "local network access" permission the first time. **Safari blocks it.**
+* Dependable options: open the viewer from the relay (`http://localhost:8080/`), serve the viewer over http, or use replay / poll from https hosting.
+
+## Real positions from NASA/JPL Horizons
+
+```bash
+CORTEX=http://127.0.0.1:8080 ./examples/horizons.sh 499 mars planet 2026-12-11 2027-12-11 "10 d"
+```
+Fetches Mars' heliocentric ecliptic vectors (AU) from `ssd.jpl.nasa.gov/api/horizons.api` and sends them as a waypoint path; the viewer
+interpolates between them. (Verified against the live API on 2026-12-11. Docs: <https://ssd-api.jpl.nasa.gov/doc/horizons.html>.)
+
+## Tests
+
+```bash
+node --test tests/core.test.js           # 14 unit tests of the scene library, no packages needed
+tests/relay-conformance.sh http://127.0.0.1:8080
+```
+(Pass the file name to `node --test`; pointing it at the folder fails on some Node versions.)
+
+## Using the viewer
+
+* **Mouse / trackpad:** wheel = zoom at the cursor, drag = pan, right-drag or Alt / Shift-drag = rotate + tilt, click an object for its info card.
+* **Touch:** drag = pan, pinch = zoom, two-finger twist = rotate.
+* **Keyboard:** `+` `-` zoom, `f` fit, arrow keys pan.
+* **Panels:** time controls (play / pause / step / rate), View panel (zoom, tilt, rotate, Fit / Top / 3D, Follow), layer toggles (Orbits, Paths, Trails,
+  Labels, Grid), legend, transmissions list. Commands can hide any of them (`ui.set`, `?hide=`) for a clean projector view.
+* Local changes you make on screen stay in your browser; commands from the relay override them.
+
+## Known limitations
+
+* **curl cannot see semantic errors** (unknown field, unknown object, bad range): the relay only checks syntax and the viewer rejects on arrival
+  (red message on the page, `cortex.errors`). API.md §7 lists options.
+* Demo orbits are illustrative; light time uses positions at the moment of sending only.
+* The relay keeps its whole backlog so late joiners rebuild the scene; very long runs would need compaction.
+* Developed and exercised in desktop Chrome, including its phone / tablet emulation. **Not tested in Safari or on real iOS / Android devices.**
+* No licence has been chosen; no code from third parties is bundled.

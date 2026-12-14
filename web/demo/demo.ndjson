@@ -1,0 +1,24 @@
+{"seq":1,"wall":"2026-12-11T16:07:58.216Z","wall_ms":1797005278216,"type":"reset","data":{"all":true}}
+{"seq":2,"wall":"2026-12-11T16:07:59.383Z","wall_ms":1797005279383,"type":"reset","data":{"all":false}}
+{"seq":3,"wall":"2026-12-11T16:07:59.392Z","wall_ms":1797005279392,"type":"clock.set","data":{"epoch":"2035-03-01T00:00:00Z","t":0,"rate":"100","paused":true}}
+{"seq":4,"wall":"2026-12-11T16:07:59.403Z","wall_ms":1797005279403,"type":"object.put","data":{"kind":"star","name":"Sun","pos":{"x":0,"y":0,"z":0},"radius_km":695700,"id":"sun"}}
+{"seq":5,"wall":"2026-12-11T16:07:59.411Z","wall_ms":1797005279411,"type":"object.put","data":{"kind":"planet","name":"Earth","radius_km":6371,"trail":"20d","orbit":{"a":1,"e":0,"period":"365.256d"},"id":"earth"}}
+{"seq":6,"wall":"2026-12-11T16:07:59.418Z","wall_ms":1797005279418,"type":"object.put","data":{"kind":"moon","name":"Moon","radius_km":1737,"orbit":{"central":"earth","a":0.00257,"e":0.0549,"i":5.145,"period":"27.32d"},"id":"moon"}}
+{"seq":7,"wall":"2026-12-11T16:07:59.430Z","wall_ms":1797005279430,"type":"object.put","data":{"kind":"planet","name":"Mars","radius_km":3389.5,"image":{"url":"img/mars-simple.svg","size_px":22,"lod":[{"min_zoom":4000,"url":"img/mars-detail.svg","size_px":84}]},"orbit":{"a":1.524,"e":0.0934,"i":1.85,"raan":49.56,"argp":286.5,"m0":206.2,"period":"686.98d"},"id":"mars"}}
+{"seq":8,"wall":"2026-12-11T16:07:59.438Z","wall_ms":1797005279438,"type":"object.put","data":{"kind":"dwarf","name":"Ceres","radius_km":473,"orbit":{"a":2.767,"e":0.0785,"i":10.59,"raan":80.3,"argp":73.6,"m0":200,"period":"1681.6d"},"id":"ceres"}}
+{"seq":9,"wall":"2026-12-11T16:07:59.445Z","wall_ms":1797005279445,"type":"object.put","data":{"kind":"planet","name":"Jupiter","radius_km":69911,"color":"#d8b48a","orbit":{"a":5.203,"e":0.0489,"i":1.3,"raan":100.5,"argp":273.9,"m0":60,"period":"4332.6d"},"id":"jupiter"}}
+{"seq":10,"wall":"2026-12-11T16:07:59.453Z","wall_ms":1797005279453,"type":"object.put","data":{"kind":"moon","name":"Ganymede","radius_km":2634,"orbit":{"central":"jupiter","a":0.00716,"e":0.0013,"i":0.2,"period":"7.1546d"},"id":"ganymede"}}
+{"seq":11,"wall":"2026-12-11T16:07:59.459Z","wall_ms":1797005279459,"type":"object.put","data":{"kind":"relay","name":"Relay A","orbit":{"ref":"earth","phase_deg":120},"id":"relay-a"}}
+{"seq":12,"wall":"2026-12-11T16:07:59.467Z","wall_ms":1797005279467,"type":"object.put","data":{"kind":"relay","name":"Relay B","orbit":{"ref":"earth","phase_deg":-120},"id":"relay-b"}}
+{"seq":13,"wall":"2026-12-11T16:07:59.477Z","wall_ms":1797005279477,"type":"object.put","data":{"kind":"craft","name":"Craft 1 (demo)","trail":true,"path":{"interp":"cubic","points":[{"t":0,"pos":{"x":1.03,"y":0.04,"z":0.0}},{"t":1500,"pos":{"x":0.8,"y":-0.38,"z":0.02}},{"t":3000,"pos":{"x":0.3,"y":-0.78,"z":0.04}},{"t":4500,"pos":{"x":-0.35,"y":-1.02,"z":0.05}}]},"id":"craft-1"}}
+{"seq":14,"wall":"2026-12-11T16:07:59.484Z","wall_ms":1797005279484,"type":"link.put","data":{"from":"earth","to":"relay-a","state":"up","id":"earth-relay-a"}}
+{"seq":15,"wall":"2026-12-11T16:07:59.491Z","wall_ms":1797005279491,"type":"link.put","data":{"from":"relay-a","to":"mars","state":"up","id":"relay-a-mars"}}
+{"seq":16,"wall":"2026-12-11T16:07:59.498Z","wall_ms":1797005279498,"type":"link.put","data":{"from":"earth","to":"mars","state":"down","label":"blocked by the Sun","id":"earth-mars"}}
+{"seq":17,"wall":"2026-12-11T16:07:59.505Z","wall_ms":1797005279505,"type":"link.put","data":{"from":"earth","to":"relay-b","state":"idle","id":"earth-relay-b"}}
+{"seq":18,"wall":"2026-12-11T16:07:59.512Z","wall_ms":1797005279512,"type":"link.put","data":{"from":"relay-b","to":"mars","state":"idle","id":"relay-b-mars"}}
+{"seq":19,"wall":"2026-12-11T16:07:59.519Z","wall_ms":1797005279519,"type":"transmission.start","data":{"id":"tx-hop1","from":"earth","to":"relay-a","start_t":300,"bytes":2400000,"label":"bundle 42"}}
+{"seq":20,"wall":"2026-12-11T16:07:59.528Z","wall_ms":1797005279528,"type":"transmission.start","data":{"id":"tx-hop2","from":"relay-a","to":"mars","start_t":1224.3,"bytes":2400000,"label":"bundle 42"}}
+{"seq":21,"wall":"2026-12-11T16:07:59.534Z","wall_ms":1797005279534,"type":"ui.set","data":{"all":true}}
+{"seq":22,"wall":"2026-12-11T16:07:59.541Z","wall_ms":1797005279541,"type":"view.set","data":{"fit":["sun","earth","mars","ceres","relay-a","relay-b","craft-1"],"tilt":0,"rotation":0}}
+{"seq":23,"wall":"2026-12-11T16:07:59.547Z","wall_ms":1797005279547,"type":"clock.set","data":{"paused":false}}
+{"seq":24,"wall":"2026-12-11T16:08:02.557Z","wall_ms":1797005282557,"type":"link.flash","data":{"color":"#ff5d5d","duration_ms":1500,"style":"flash","id":"earth-mars"}}

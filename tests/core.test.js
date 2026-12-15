@@ -189,3 +189,168 @@ test('the recorded demo replays without a single rejected command', () => {
   for (const ev of lines) assert.ok(s.apply(ev, ev.wall_ms).ok, 'seq ' + ev.seq);
   assert.strictEqual(s.transmissions.size, 2);
 });
+
+// ---------------------------------------------------------------- v0.2: snapshots
+const fs = require('fs');
+const path = require('path');
+function demoScene() {
+  const lines = fs.readFileSync(path.join(__dirname, '..', 'web', 'demo', 'demo.ndjson'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const s = new C.Scene(lines[0].wall_ms);
+  for (const ev of lines) s.apply(ev, ev.wall_ms);
+  return { s, last: lines[lines.length - 1].wall_ms };
+}
+
+test('snapshot: round trip of the demo scene is exact, except the re-anchored clock', () => {
+  const { s } = demoScene();
+  const snap = s.snapshot();
+  const s2 = new C.Scene(1);
+  assert.deepStrictEqual(s2.loadSnapshot(JSON.parse(JSON.stringify(snap)), 999999), { ok: true });
+  const a = s2.snapshot(), b = JSON.parse(JSON.stringify(snap));
+  a.clock.anchor_wall_ms = b.clock.anchor_wall_ms = 0; // a restore re-anchors the clock (checked separately)
+  assert.deepStrictEqual(a, b);
+  for (const id of ['earth', 'moon', 'mars', 'relay-a', 'craft-1']) assert.deepStrictEqual(s2.position(id, 1234), s.position(id, 1234), id);
+  near(s2.clockNow(999999 + 4000), s.clockNow(s.clock.anchor + 4000), 1e-6);
+});
+
+test('snapshot: GET /api/state document and hand-written snapshots load; moons before their planet is fine', () => {
+  const { s } = demoScene();
+  const doc = { api_version: '0.2', seq: 7, wall_ms: 1, state: s.snapshot() };
+  const a = new C.Scene(0);
+  assert.ok(a.loadSnapshot(doc, 50).ok);
+  const b = new C.Scene(0);
+  const r = b.loadSnapshot({ objects: [
+    { id: 'moon', kind: 'moon', orbit: { central: 'earth', a: 0.0026, period: '27.3d' } },
+    { id: 'relay', kind: 'relay', orbit: { ref: 'earth', phase_deg: 120 } },
+    { id: 'earth', kind: 'planet', orbit: { a: 1 } },
+  ], clock: { t: '2035-03-01T00:00:00Z', epoch: '2035-03-01T00:00:00Z' } }, 0);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.strictEqual(b.objects.size, 3);
+  near(b.clockNow(0), 0);
+});
+
+test('snapshot: invalid snapshots are rejected and leave the scene untouched', () => {
+  const { s } = demoScene();
+  const before = JSON.stringify(s.snapshot());
+  for (const badDoc of [
+    { objects: [{ id: 'x', kind: 'planet', psos: { x: 1, y: 2 } }] },
+    { objects: [{ id: 'x', kind: 'moon', orbit: { central: 'missing', a: 1, period: 1 } }] },
+    { objects: [{ id: 'a', kind: 'moon', orbit: { central: 'b', a: 1, period: 1 } }, { id: 'b', kind: 'moon', orbit: { central: 'a', a: 1, period: 1 } }] },
+    { objects: 'nope' },
+    { links: [{ id: 'l', from: 'nobody', to: 'earth' }] },
+    { bogus: 1 },
+  ]) {
+    const r = s.loadSnapshot(badDoc, 0);
+    assert.strictEqual(r.ok, false, JSON.stringify(badDoc));
+    assert.strictEqual(JSON.stringify(s.snapshot()), before);
+  }
+});
+
+test('snapshot: restoring re-anchors the clock at the restore moment', () => {
+  const s = new C.Scene(1000);
+  s.apply({ type: 'clock.set', data: { t: 100, rate: 10 } }, 1000);
+  const snap = s.snapshot();          // t = 100 at anchor 1000
+  snap.clock.t = 150;                 // as the relay would report it 5 s later
+  const r = new C.Scene(0);
+  assert.ok(r.loadSnapshot(snap, 90000).ok);
+  near(r.clockNow(90000), 150);
+  near(r.clockNow(91000), 160);
+});
+
+test('reset: "all" must be a boolean', () => {
+  const s = new C.Scene(0);
+  assert.strictEqual(s.apply({ type: 'reset', data: { all: 'yes' } }, 0).ok, false);
+  assert.strictEqual(s.apply({ type: 'reset', data: { all: true } }, 0).ok, true);
+});
+
+// ---------------------------------------------------------------- default scene (no API input)
+test('default scene: clock at the current UTC, Sun, Earth, Moon, Mars, Ceres, Jupiter, Ganymede', () => {
+  const wall = Date.UTC(2026, 11, 14, 0, 0, 0);
+  const s = new C.Scene(wall);
+  for (const r of C.loadDefaultScene(s, wall)) assert.ok(r.ok, JSON.stringify(r));
+  assert.strictEqual(new Date(s.simUnixMs(wall)).toISOString(), '2026-12-14T00:00:00.000Z');
+  assert.strictEqual(new Date(s.simUnixMs(wall + 3600000)).toISOString(), '2026-12-14T01:00:00.000Z');
+  assert.deepStrictEqual([...s.objects.keys()], ['sun', 'earth', 'moon', 'mars', 'ceres', 'jupiter', 'ganymede']);
+  assert.strictEqual(s.objects.get('moon').motion.orbit.central, 'earth');
+  assert.strictEqual(s.objects.get('ganymede').motion.orbit.central, 'jupiter');
+});
+
+test('default scene: positions match JPL Horizons on 2026-12-14 00:00 TDB within the approximation', () => {
+  // Heliocentric J2000-ecliptic vectors from https://ssd.jpl.nasa.gov/api/horizons.api (AU), fetched 2026-12-14
+  const H = {
+    earth: [0.143486677766521, 0.9739417032009995, -6.137818941477859e-05],
+    mars: [-0.8263492615509457, 1.409148963970630, 4.979231917567893e-02],
+    jupiter: [-3.898309214015059, 3.634586880076332, 7.212153397378436e-02],
+    ceres: [-0.4973673448027878, 2.566698692631178, 1.728719374006633e-01],
+  };
+  const moonRel = [0.001917256847279153, -0.001894448480889882, -2.710375122650121e-05];   // Moon wrt Earth
+  const ganRel = [-0.006795904499336544, 0.002297053511094476, -1.173290744561593e-05];    // Ganymede wrt Jupiter
+  const wall = Date.UTC(2026, 11, 14);
+  const s = new C.Scene(wall);
+  C.loadDefaultScene(s, wall);
+  const t = s.clockNow(wall);
+  const vec = (id) => { const p = s.position(id, t); return [p.x, p.y, p.z]; };
+  const ang = (u, v) => {
+    const d = Math.hypot(...u) * Math.hypot(...v);
+    return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / d))) * 180 / Math.PI;
+  };
+  const sub = (a, b) => a.map((x, k) => x - b[k]);
+  for (const id of Object.keys(H)) assert.ok(ang(vec(id), H[id]) < 0.05, id + ' ' + ang(vec(id), H[id]));
+  assert.ok(ang(sub(vec('moon'), vec('earth')), moonRel) < 5, 'moon');
+  assert.ok(ang(sub(vec('ganymede'), vec('jupiter')), ganRel) < 2, 'ganymede');
+  // the moons are close to their planets
+  assert.ok(Math.hypot(...sub(vec('moon'), vec('earth'))) < 0.003);
+  assert.ok(Math.hypot(...sub(vec('ganymede'), vec('jupiter'))) < 0.008);
+});
+
+test('default scene: reset and scene.replace replace it (empty scene possible)', () => {
+  const wall = Date.UTC(2026, 11, 14);
+  const s = new C.Scene(wall);
+  C.loadDefaultScene(s, wall);
+  assert.strictEqual(s.apply({ type: 'reset', data: { all: true } }, wall).ok, true);
+  assert.strictEqual(s.objects.size, 0);
+  assert.strictEqual(s.clock.epoch, C.DEFAULT_EPOCH);
+  C.loadDefaultScene(s, wall);
+  assert.strictEqual(s.loadSnapshot({ objects: [] }, wall).ok, true);
+  assert.strictEqual(s.objects.size, 0);
+  C.loadDefaultScene(s, wall);
+  assert.strictEqual(s.loadSnapshot({ objects: [{ id: 'probe', kind: 'craft', pos: { x: 1, y: 0 } }] }, wall).ok, true);
+  assert.deepStrictEqual([...s.objects.keys()], ['probe']);
+});
+
+// ---------------------------------------------------------------- simulator control: reverse, jump, pushed positions
+test('clock: negative rates run backwards, including string rates', () => {
+  const s = new C.Scene(0);
+  assert.strictEqual(C.parseRate('-1d/s'), -86400);
+  assert.strictEqual(C.parseRate('-2x'), -2);
+  assert.ok(s.apply({ type: 'clock.set', data: { t: 1000, rate: -3600 } }, 0).ok);
+  near(s.clockNow(10000), 1000 - 36000);
+  assert.ok(s.apply({ type: 'clock.set', data: { rate: '-1h/s' } }, 10000).ok);
+  near(s.clockNow(11000), 1000 - 36000 - 3600);
+  assert.ok(s.apply({ type: 'clock.step', data: { dt: '-1d' } }, 11000).ok);
+  near(s.clockNow(11000), 1000 - 39600 - 86400);
+});
+
+test('clock: jump to an absolute sim time (ISO, forwards or backwards), rate unchanged', () => {
+  const s = new C.Scene(0);
+  s.apply({ type: 'clock.set', data: { epoch: '2026-01-01T00:00:00Z', t: '2026-12-14T00:00:00Z', rate: -10 } }, 0);
+  assert.ok(s.apply({ type: 'clock.set', data: { t: '2020-01-01T00:00:00Z' } }, 1000).ok);
+  assert.strictEqual(new Date(s.simUnixMs(1000)).toISOString(), '2020-01-01T00:00:00.000Z');
+  assert.strictEqual(s.clock.rate, -10);
+  assert.ok(s.apply({ type: 'clock.set', data: { t: '2031-06-01' } }, 1000).ok);
+  assert.strictEqual(new Date(s.simUnixMs(1000)).toISOString(), '2031-06-01T00:00:00.000Z');
+});
+
+test('positions pushed from outside: static pos replaces an orbit; timestamped waypoints make a simulator-driven path', () => {
+  const s = new C.Scene(0);
+  ok(put(s, { id: 'mars', kind: 'planet', orbit: { a: 1.524, period: '687d' } }));
+  ok(put(s, { id: 'mars', pos: { x: 0.3, y: 0.4 } }));            // simulator takes over: fixed position
+  assert.deepStrictEqual(s.position('mars', 123456), { x: 0.3, y: 0.4, z: 0 });
+  ok(put(s, { id: 'mars', pos: { x: 0.5, y: 0.4 }, t: 0 }));       // first timestamped waypoint: becomes a path
+  ok(put(s, { id: 'mars', pos: { x: 0.7, y: 0.4 }, t: 100 }));
+  ok(put(s, { id: 'mars', pos: { x: 0.6, y: 0.4 }, t: 50 }));      // out of order is fine, sorted by t
+  near(s.position('mars', 25).x, 0.55, 1e-9);
+  near(s.position('mars', 75).x, 0.65, 1e-9);
+  near(s.position('mars', -10).x, 0.5, 1e-9);                     // held outside the range
+  ok(put(s, { id: 'mars', orbit: { a: 1.524, period: '687d' } })); // back to a self-propagated orbit
+  assert.strictEqual(s.objects.get('mars').motion.type, 'orbit');
+});

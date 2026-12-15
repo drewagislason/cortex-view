@@ -250,7 +250,7 @@
 
   function checkUrl(field, u) {
     if (typeof u !== 'string' || !u || u.length > 4096 || (u.indexOf(':') >= 0 && !/^(https?:\/\/|data:image\/)/i.test(u))) {
-      throw bad(field, 'image url must be http(s), a data:image/ URI, or a relative path like img/mars.svg');
+      throw bad(field, 'image url must be http(s), a data:image/ URI, or a relative path like web/img/mars.svg');
     }
     return u;
   }
@@ -338,6 +338,7 @@
     // ---- reset
     cmd_reset(d, wallMs) {
       checkKeys(d, ['all'], 'reset');
+      if (d.all !== undefined && typeof d.all !== 'boolean') throw bad('all', 'must be true or false');
       this.reset(d.all === true, wallMs);
     }
 
@@ -637,6 +638,111 @@
       UI_GROUPS.forEach((g) => { if (d[g] !== undefined) this.ui[g] = d[g]; });
     }
 
+    /**
+     * Canonical snapshot of the scene: everything needed to rebuild it, with normalized values
+     * (times in sim seconds, durations in seconds, labels/images resolved). Used by the relay's
+     * GET /api/state and by "snapshot" events. The clock is stored as it was at its anchor:
+     * {t, rate, paused, epoch, anchor_wall_ms}; the sim time "now" is t + (now - anchor) * rate.
+     */
+    snapshot() {
+      const objs = [];
+      for (const o of this.objects.values()) {
+        const r = {
+          id: o.id, kind: o.kind, name: o.name, label: o.label, label_visible: o.label_visible, color: o.color,
+          radius_hint: o.radius_hint, radius_km: o.radius_km, image: o.image ? JSON.parse(JSON.stringify(o.image)) : null,
+          trail: o.trail_s === -1 ? true : (o.trail_s === 0 ? false : o.trail_s), show_path: o.show_path,
+        };
+        const m = o.motion;
+        if (m.type === 'pos') r.pos = { x: m.pos.x, y: m.pos.y, z: m.pos.z };
+        else if (m.type === 'path') r.path = JSON.parse(JSON.stringify(m.path));
+        else if (m.orbit.ref) r.orbit = { ref: m.orbit.ref, phase_deg: m.orbit.phase_deg };
+        else {
+          const e = m.orbit;
+          r.orbit = { a: e.a, e: e.e, i: e.i, raan: e.raan, argp: e.argp, m0: e.m0, epoch: e.epoch_t, period: e.period_s };
+          if (e.central) r.orbit.central = e.central;
+        }
+        objs.push(r);
+      }
+      const c = this.clock;
+      return {
+        clock: { t: c.t, rate: c.rate, paused: c.paused, epoch: c.epoch, anchor_wall_ms: c.anchor },
+        objects: objs,
+        links: Array.from(this.links.values()).map((l) => ({ id: l.id, from: l.from, to: l.to, state: l.state, label: l.label, color: l.color })),
+        transmissions: Array.from(this.transmissions.values()).map((t) => ({
+          id: t.id, from: t.from, to: t.to, start_t: t.start_t, duration_s: t.duration_s, bytes: t.bytes, label: t.label, color: t.color })),
+        view: JSON.parse(JSON.stringify(this.view)),
+        ui: Object.assign({}, this.ui),
+      };
+    }
+
+    /**
+     * Replace the whole scene with a snapshot (as produced by snapshot(), or written by hand).
+     * Accepts {"state": {...}} wrappers and GET /api/state documents too. All-or-nothing: if anything
+     * is invalid the current scene is untouched. Missing sections get defaults.
+     */
+    loadSnapshot(doc, wallMs) {
+      try {
+        if (!isObj(doc)) throw bad('state', 'a snapshot is an object');
+        let st = doc;
+        if (isObj(doc.state)) st = doc.state;
+        checkKeys(st, ['clock', 'objects', 'links', 'transmissions', 'view', 'ui', 'seq', 'wall', 'wall_ms', 'api_version', 'type', 'data'], 'snapshot');
+        const fresh = new Scene(wallMs);
+        const list = (k) => { if (st[k] === undefined) return []; if (!Array.isArray(st[k])) throw bad(k, 'must be an array'); return st[k]; };
+        // objects: those that others depend on (orbit central / ref) first
+        const objs = list('objects').map((o, k) => { if (!isObj(o)) throw bad('objects[' + k + ']', 'must be an object'); return o; });
+        // null means "not set" for these fields in a snapshot (label/image: null = none, which is the default)
+        const strip = (o) => { const c = {}; for (const k of Object.keys(o)) if (o[k] !== null) c[k] = o[k]; return c; };
+        const pending = objs.slice(), done = new Set();
+        let guard = 0;
+        while (pending.length) {
+          if (guard++ > objs.length + 1) throw bad('objects', 'orbit "central"/"ref" references form a cycle or point to a missing object');
+          for (let k = 0; k < pending.length;) {
+            const o = pending[k], dep = isObj(o.orbit) ? (o.orbit.central || o.orbit.ref) : null;
+            if (dep && !done.has(dep) && objs.some((x) => x.id === dep)) { k++; continue; }
+            const r = fresh.apply({ type: 'object.put', data: strip(o) }, wallMs);
+            if (!r.ok) throw new CommandError(r.error.code, 'objects[' + o.id + ']: ' + r.error.message, r.error.field);
+            done.add(o.id); pending.splice(k, 1);
+          }
+        }
+        const put = (type, k) => list(k).forEach((x, i) => {
+          if (!isObj(x)) throw bad(k + '[' + i + ']', 'must be an object');
+          const r = fresh.apply({ type, data: strip(x) }, wallMs);
+          if (!r.ok) throw new CommandError(r.error.code, k + '[' + i + ']: ' + r.error.message, r.error.field);
+        });
+        put('link.put', 'links');
+        put('transmission.start', 'transmissions');
+        if (st.clock !== undefined) {
+          if (!isObj(st.clock)) throw bad('clock', 'must be an object');
+          checkKeys(st.clock, ['t', 'rate', 'paused', 'epoch', 'anchor_wall_ms'], 'clock');
+          const c = {};
+          for (const k of ['t', 'rate', 'paused', 'epoch']) if (st.clock[k] !== undefined && st.clock[k] !== null) c[k] = st.clock[k];
+          if (Object.keys(c).length) { const r = fresh.apply({ type: 'clock.set', data: c }, wallMs); if (!r.ok) throw new CommandError(r.error.code, r.error.message, r.error.field); }
+          if (st.clock.anchor_wall_ms !== undefined && !isNum(st.clock.anchor_wall_ms)) throw bad('clock.anchor_wall_ms', 'must be a number (Unix ms)');
+          // A restore re-anchors the clock at the moment of the restore: sim time starts again at the saved t.
+          fresh.clock.anchor = wallMs;
+        }
+        if (st.view !== undefined) {
+          if (!isObj(st.view)) throw bad('view', 'must be an object');
+          const v = strip(st.view); delete v.fit;
+          if (v.zoom === null) delete v.zoom;
+          const r = fresh.apply({ type: 'view.set', data: v }, wallMs);
+          if (!r.ok) throw new CommandError(r.error.code, r.error.message, r.error.field);
+          if (st.view.zoom !== null && st.view.zoom !== undefined) fresh.viewExplicit = true;
+        }
+        if (st.ui !== undefined) {
+          if (!isObj(st.ui)) throw bad('ui', 'must be an object');
+          const r = fresh.apply({ type: 'ui.set', data: st.ui }, wallMs);
+          if (!r.ok) throw new CommandError(r.error.code, r.error.message, r.error.field);
+        }
+        this.clock = fresh.clock; this.objects = fresh.objects; this.links = fresh.links; this.transmissions = fresh.transmissions;
+        this.view = fresh.view; this.ui = fresh.ui; this.viewExplicit = fresh.viewExplicit; this.txCounter = fresh.txCounter;
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof CommandError) return { ok: false, error: { code: e.code, message: e.message, field: e.field } };
+        throw e;
+      }
+    }
+
     /** Plain-JSON snapshot of the whole scene (for cortex.state()). */
     toJSON(wallMs) {
       const c = this.clock;
@@ -651,10 +757,109 @@
     }
   }
 
+  // ---------------------------------------------------------------- default scene (page opened with no API input)
+  /*
+   * Approximate starting scene: Sun, Earth, Moon, Mars, Ceres, Jupiter and Ganymede at the current date.
+   * Sources (numbers below are copied from them, nothing invented):
+   *  - Earth (Earth/Moon barycenter), Mars, Jupiter: NASA/JPL "Approximate Positions of the Planets", Table 1
+   *    (Keplerian elements and rates, mean ecliptic and equinox of J2000, 1800 AD - 2050 AD),
+   *    https://ssd.jpl.nasa.gov/planets/approx_pos.html
+   *  - Ceres: JPL Small-Body Database, https://ssd-api.jpl.nasa.gov/sbdb.api?sstr=Ceres (osculating elements, ecliptic J2000,
+   *    epoch JD 2461200.5 TDB)
+   *  - Moon, Ganymede: NASA/JPL "Planetary Satellite Mean Elements", https://ssd.jpl.nasa.gov/sats/elem/
+   *    (epoch 2000-01-01.5 TDB; Moon referred to the ecliptic, Ganymede to Jupiter's local Laplace plane)
+   *  - Radii: the values used by the demo scene (web/demo/demo.ndjson); Ceres 473 km is the mean radius
+   *    (JPL physical parameters, https://ssd.jpl.nasa.gov/planets/phys_par.html, lists equatorial 482.1 / polar 469.7 km).
+   * The elements are evaluated for the load date and handed to the scene as ordinary orbit commands with that date as
+   * their orbit epoch, so the scene then propagates itself. The secular rates of the planets are applied; the Moon is
+   * propagated with its fixed mean elements (its node and apsis precess, so its position is approximate, a few degrees);
+   * Ganymede's node regression and apsidal precession (periods from the same table; node regresses, apsis advances,
+   * checked against Horizons) are applied.
+   */
+  const DAY_S = 86400;
+  const J2000_JD = 2451545.0;
+  // [a, e, I, L, long.peri, long.node] at J2000 and rates per Julian century
+  const PLANET_EL = {
+    earth:   [[1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0.0],
+              [0.00000562, -0.00004392, -0.01294668, 35999.37244981, 0.32327364, 0.0]],
+    mars:    [[1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891],
+              [0.00001847, 0.00007882, -0.00813131, 19140.30268499, 0.44441088, -0.29257343]],
+    jupiter: [[5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909],
+              [-0.00011607, -0.00013253, -0.00183714, 3034.74612775, 0.21252668, 0.20469106]],
+  };
+  const norm360 = (d) => ((d % 360) + 360) % 360;
+
+  function planetOrbit(name, jd) {
+    const [e0, r] = PLANET_EL[name];
+    const T = (jd - J2000_JD) / 36525;
+    const el = e0.map((v, k) => v + r[k] * T);
+    const [a, e, i, L, peri, node] = el;
+    // period from the rate of the mean longitude (deg per century)
+    const period_s = 360 / r[3] * 36525 * DAY_S;
+    return { a, e, i, raan: node, argp: peri - node, m0: norm360(L - peri), period: period_s };
+  }
+
+  /**
+   * Ganymede's mean elements are referred to Jupiter's local Laplace plane (pole RA 268.2 deg, Dec 64.6 deg, ICRF).
+   * Converted to the J2000 ecliptic with the small-inclination approximation (its inclination to the Laplace plane is 0.2 deg):
+   * the orbit plane is taken as the Laplace plane, node = node of the Laplace plane on the ecliptic + the tabulated node.
+   * Checked against JPL Horizons: about 0.3 deg on 2026-12-14.
+   */
+  function laplaceToEcliptic(iDeg, nodeDeg, argpDeg, raDeg, decDeg) {
+    const D = Math.PI / 180, eps = 23.43928 * D; // obliquity at J2000 (JPL approximate-positions page)
+    const ra = raDeg * D, dec = decDeg * D;
+    const pe = [Math.cos(dec) * Math.cos(ra),
+                Math.cos(dec) * Math.sin(ra) * Math.cos(eps) + Math.sin(dec) * Math.sin(eps),
+                -Math.cos(dec) * Math.sin(ra) * Math.sin(eps) + Math.sin(dec) * Math.cos(eps)];
+    const IL = Math.acos(pe[2]);
+    const OmL = Math.atan2(pe[0], -pe[1]);
+    const Ne = [-Math.sin(ra), Math.cos(ra) * Math.cos(eps), -Math.cos(ra) * Math.sin(eps)];
+    const A = [Math.cos(OmL), Math.sin(OmL), 0];
+    const cx = [Ne[1] * A[2] - Ne[2] * A[1], Ne[2] * A[0] - Ne[0] * A[2], Ne[0] * A[1] - Ne[1] * A[0]];
+    const delta = Math.atan2(cx[0] * pe[0] + cx[1] * pe[1] + cx[2] * pe[2], Ne[0] * A[0] + Ne[1] * A[1] + Ne[2] * A[2]);
+    return { i: IL / D + iDeg * Math.cos(nodeDeg * D), raan: OmL / D + nodeDeg - delta / D, argp: argpDeg };
+  }
+
+  /** Commands that build the default scene for wall time wallMs (Unix ms), with the sim clock at that UTC instant. */
+  function defaultSceneCommands(wallMs) {
+    const jd = 2440587.5 + wallMs / 86400000;         // Julian date of the Unix time (UTC ~ TDB within about a minute)
+    const iso = formatISO(wallMs);
+    const dt = jd - J2000_JD, yr = dt / 365.25;
+    const earth = planetOrbit('earth', jd), mars = planetOrbit('mars', jd), jup = planetOrbit('jupiter', jd);
+    const orb = (o, extra) => Object.assign({ epoch: iso }, o, extra || {});
+    // Ceres: SBDB osculating elements at JD 2461200.5
+    const cerM = 274.4193463761342 + 360 * (jd - 2461200.5) / 1679.853119758983;
+    // Moon: mean elements, ecliptic, epoch J2000
+    const moon = { central: 'earth', a: 384400 / AU_KM, e: 0.0554, i: 5.16, raan: 125.08, argp: 318.15,
+                   m0: norm360(135.27 + 360 * dt / 27.322), period: 27.322 * DAY_S };
+    // Ganymede: mean elements in the Laplace plane (pole RA 268.2, Dec 64.6), node period 137.812 yr (retrograde), apsis 68.301 yr
+    const g = laplaceToEcliptic(0.2, 58.5 - 360 * yr / 137.812, 198.3 + 360 * yr / 68.301, 268.2, 64.6);
+    const gan = { central: 'jupiter', a: 1070400 / AU_KM, e: 0.001, i: g.i, raan: g.raan, argp: g.argp,
+                  m0: norm360(324.8 + 360 * dt / 7.155588), period: 7.155588 * DAY_S };
+    return [
+      { type: 'clock.set', data: { epoch: DEFAULT_EPOCH, t: iso, rate: 1, paused: false } },
+      { type: 'object.put', data: { id: 'sun', kind: 'star', name: 'Sun', radius_km: 695700, pos: { x: 0, y: 0, z: 0 } } },
+      { type: 'object.put', data: { id: 'earth', kind: 'planet', name: 'Earth', radius_km: 6371, orbit: orb(earth) } },
+      { type: 'object.put', data: { id: 'moon', kind: 'moon', name: 'Moon', radius_km: 1737, orbit: orb(moon) } },
+      { type: 'object.put', data: { id: 'mars', kind: 'planet', name: 'Mars', radius_km: 3389.5, orbit: orb(mars) } },
+      { type: 'object.put', data: { id: 'ceres', kind: 'dwarf', name: 'Ceres', radius_km: 473, orbit: orb({ a: 2.765552595034094, e: 0.07969229514816586,
+          i: 10.58802780183462, raan: 80.24862682043221, argp: 73.29421453021587, m0: norm360(cerM), period: 1679.853119758983 * DAY_S }) } },
+      { type: 'object.put', data: { id: 'jupiter', kind: 'planet', name: 'Jupiter', radius_km: 69911, orbit: orb(jup) } },
+      { type: 'object.put', data: { id: 'ganymede', kind: 'moon', name: 'Ganymede', radius_km: 2634, orbit: orb(gan) } },
+    ];
+  }
+
+  /** Fill an (empty) scene with the default solar system at wall time wallMs. Returns the list of results. */
+  function loadDefaultScene(scene, wallMs) {
+    scene.reset(true, wallMs);
+    return defaultSceneCommands(wallMs).map((c) => scene.apply(c, wallMs));
+  }
+
   const api = {
     Scene, CommandError, parseISO, formatISO, parseDuration, parseRate,
     positionAt, pathAt, keplerState, orbitPoints, resolveOrbit, solveKepler,
     AU_KM, C_KM_S, LIGHT_S_PER_AU, KINDS, LINK_STATES, UI_GROUPS, DEFAULT_EPOCH,
+    defaultSceneCommands, loadDefaultScene,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CortexCore = api;

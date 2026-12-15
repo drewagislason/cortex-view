@@ -6,9 +6,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#04060d">
 <title>The Cortex - visualization</title>
-<!-- All paths are relative: this folder can be uploaded as-is to any static host, in any subfolder. -->
+<!-- All paths are relative: index.html sits at the repo root, its scripts, styles and assets in web/. -->
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="web/style.css">
 </head>
 <body>
 <canvas id="stage"></canvas>
@@ -99,8 +99,8 @@
 <div id="toast" hidden></div>
 <div id="drop" hidden>Drop an .ndjson replay file here</div>
 
-<script src="cortex-core.js"></script>
-<script src="cortex-view.js"></script>
-<script src="cortex-app.js"></script>
+<script src="web/cortex-core.js"></script>
+<script src="web/cortex-view.js"></script>
+<script src="web/cortex-app.js"></script>
 </body>
 </html>

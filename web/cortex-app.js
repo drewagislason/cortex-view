@@ -21,7 +21,8 @@
   const REPLAY_TAIL_MS = 20000; // replay keeps running this long after the last event
 
   const App = {
-    scene: new C.Scene(Date.now()),
+    scene: null,
+    defaultScene: true,      // true while the page shows its built-in starting scene (no API input yet)
     mode: 'idle',            // idle | live | poll | replay
     modeInfo: '',            // text for the status line
     connState: '',           // live: connecting | open | retry
@@ -30,6 +31,8 @@
     replay: null,
     flashes: [],
     errors: [],
+    lastSeq: null, staleCount: 0, gapCount: 0,
+    localView: false, localUi: false, viewTouched: false,
     listeners: {},
     localClock: false,
     view: null,
@@ -51,7 +54,10 @@
     /** Apply one command. source: 'api' | 'local' | 'stream' | 'replay'. */
     apply(cmd, wallMs, source) {
       if (wallMs === undefined || wallMs === null) wallMs = this.now();
-      const r = this.scene.apply(cmd, wallMs);
+      // ?view=local / ?ui=local: shared view/ui commands are ignored in this browser
+      if (cmd && source !== 'local' && ((cmd.type === 'view.set' && this.localView) || (cmd.type === 'ui.set' && this.localUi))) return { ok: true, ignored: true };
+      const r = (cmd && (cmd.type === 'scene.replace' || cmd.type === 'snapshot'))
+        ? this.applySnapshotCmd(cmd, wallMs, source) : this.scene.apply(cmd, wallMs);
       if (!r.ok) {
         const e = { error: r.error, command: cmd, at: new Date().toISOString() };
         this.errors.push(e); if (this.errors.length > 200) this.errors.shift();
@@ -74,6 +80,76 @@
       return r;
     },
 
+    /** A scene.replace delta on the live stream: check seq order, then load the snapshot it carries. */
+    liveEventSnapshotCmd(ev) {
+      const q = typeof ev.seq === 'number' ? ev.seq : null;
+      if (q !== null && this.lastSeq !== null) {
+        if (q <= this.lastSeq) { this.staleCount++; return; }
+        if (q > this.lastSeq + 1) { this.gapCount++; this.connectLive(this.serverBase, false); return; }
+      }
+      this.eventCount++;
+      const r = this.applySnapshotCmd(ev, isFinite(ev.wall_ms) ? ev.wall_ms : this.now(), 'stream');
+      if (!r.ok) { this.errors.push({ error: r.error, command: ev, at: new Date().toISOString() }); this.toast('Rejected scene.replace: ' + r.error.message); return; }
+      if (q !== null) this.lastSeq = q;
+    },
+
+    /** scene.replace (PUT /api/state): swap the whole scene for the snapshot in data.state. */
+    applySnapshotCmd(cmd, wallMs, source) {
+      const d = cmd.data && typeof cmd.data === 'object' ? cmd.data : cmd;
+      const st = d.state && typeof d.state === 'object' ? d.state : d;
+      const old = this.scene, s = new C.Scene(wallMs);
+      const r = s.loadSnapshot(st, wallMs);
+      if (!r.ok) return r;
+      if (this.localView) { s.view = old.view; s.viewExplicit = old.viewExplicit; } // ?view=local
+      if (this.localUi) s.ui = old.ui;                                             // ?ui=local
+      this.scene = s; this.defaultScene = false; this.flashes = []; this.selected = null;
+      if (this.view) { this.view.selected = null; this.view.invalidate(); }
+      this.applyUi(); this.syncControls();
+      if (s.view.zoom === null || s.view.zoom === undefined) this.autoFitDue = performance.now() + 100;
+      this.lastObjCount = -1;
+      return { ok: true, replaced: true, old };
+    },
+
+    /**
+     * Live stream event with seq ordering. Returns true if applied.
+     * seq <= last applied: duplicate or stale, ignored. seq > last + 1: something was missed,
+     * so reconnect and get a fresh snapshot.
+     */
+    liveEvent(ev) {
+      const q = ev && typeof ev.seq === 'number' ? ev.seq : null;
+      if (q !== null && this.lastSeq !== null) {
+        if (q <= this.lastSeq) { this.staleCount++; return false; }
+        if (q > this.lastSeq + 1) { this.gapCount++; this.connectLive(this.serverBase, false); return false; }
+      }
+      if (q !== null) this.lastSeq = q;
+      this.applyEnvelope(ev, 'stream');
+      return true;
+    },
+
+    /** Live stream snapshot: the whole scene as of seq. Older snapshots than what we have are ignored. */
+    liveSnapshot(snap) {
+      const q = snap && typeof snap.seq === 'number' ? snap.seq : null;
+      if (q !== null && this.lastSeq !== null && q < this.lastSeq) { this.staleCount++; return false; }
+      const st = snap && snap.state ? snap.state : (snap && snap.data && snap.data.state ? snap.data.state : snap);
+      let wall = snap && (snap.wall_ms !== undefined ? snap.wall_ms : (snap.wall ? Date.parse(snap.wall) : undefined));
+      if (!isFinite(wall)) wall = this.now();
+      const keepView = this.localView;
+      const savedView = keepView ? Object.assign({}, this.scene.view) : null;
+      const savedExplicit = this.scene.viewExplicit;
+      const s = new C.Scene(wall);
+      const r = s.loadSnapshot(st, wall);
+      if (!r.ok) { this.errors.push({ error: r.error, command: snap, at: new Date().toISOString() }); this.toast('Bad snapshot from relay: ' + r.error.message); return false; }
+      if (savedView) { s.view = savedView; s.viewExplicit = savedExplicit; }
+      if (this.localUi) s.ui = this.scene.ui;
+      this.scene = s; this.defaultScene = false; this.flashes = []; this.selected = null; this.lastObjCount = -1;
+      if (this.view) { this.view.selected = null; this.view.invalidate(); }
+      if (q !== null) this.lastSeq = q;
+      this.eventCount++;
+      this.applyUi(); this.syncControls();
+      this.emit('snapshot', q);
+      return true;
+    },
+
     /** Apply a stamped envelope {seq, wall_ms, type, data} from a stream/file. */
     applyEnvelope(ev, source) {
       let wall = ev && (ev.wall_ms !== undefined ? ev.wall_ms : (ev.wall ? Date.parse(ev.wall) : undefined));
@@ -86,7 +162,7 @@
     freshScene(keepView) {
       const old = this.scene, s = new C.Scene(this.now());
       if (keepView) { s.view = old.view; s.ui = old.ui; s.viewExplicit = old.viewExplicit; }
-      this.scene = s; this.flashes = []; this.localClock = false; this.eventCount = 0;
+      this.scene = s; this.defaultScene = false; this.flashes = []; this.localClock = false; this.eventCount = 0;
       this.lastObjCount = -1; this.selected = null;
       if (this.view) { this.view.selected = null; this.view.invalidate(); }
       this.applyUi(); this.syncControls();
@@ -106,22 +182,33 @@
       this.stopSources();
       this.mode = 'live'; this.serverBase = (base || '').replace(/\/+$/, ''); this.offset = 0;
       this.connState = 'connecting'; this.modeInfo = this.serverBase || location.host;
-      this.freshScene(false);
+      // keep the built-in default scene until the relay actually answers (a static host has no relay)
+      if (!this.defaultScene) this.freshScene(false);
       let opened = false;
       let es;
       try { es = new EventSource(this.serverBase ? this.serverBase + '/api/events' : 'api/events'); }
       catch (e) { this.toast('Cannot connect: ' + e.message); this.mode = 'idle'; return; }
       this._es = es;
+      this.lastSeq = null; this.legacyBacklog = false;
       es.addEventListener('hello', (e) => {
         opened = true; this.connState = 'open';
         let h = {}; try { h = JSON.parse(e.data); } catch (x) { /* ignore */ }
         if (isFinite(h.server_wall_ms)) this.offset = h.server_wall_ms - Date.now();
-        this.freshScene(true); // the relay now replays its whole backlog
+        this.lastSeq = null;
+        // v0.1 relays follow hello with the whole backlog; v0.2 relays follow it with one snapshot.
+        this.legacyBacklog = h.backlog !== undefined && !(typeof h.api_version === 'string' && parseFloat(h.api_version) >= 0.2);
+        if (this.legacyBacklog || this.defaultScene) this.freshScene(true); // relay data replaces the default scene
         this.emit('mode', this.mode);
+      });
+      es.addEventListener('snapshot', (e) => {
+        let snap; try { snap = JSON.parse(e.data); } catch (x) { return; }
+        this.legacyBacklog = false;
+        this.liveSnapshot(snap);
       });
       es.addEventListener('event', (e) => {
         let ev; try { ev = JSON.parse(e.data); } catch (x) { return; }
-        this.applyEnvelope(ev, 'stream');
+        if (ev && (ev.type === 'scene.replace' || ev.type === 'snapshot')) { this.liveEventSnapshotCmd(ev); return; }
+        this.liveEvent(ev);
       });
       es.onerror = () => {
         if (es.readyState === 2 /* CLOSED */) {
@@ -137,7 +224,7 @@
       this.stopSources();
       this.mode = 'poll'; this.serverBase = ''; this.offset = 0;
       const every = Math.max(0.5, +seconds || 5);
-      this._pollState = { url, every, applied: 0, sig: null, last: '', ok: null };
+      this._pollState = { url, every, applied: 0, sig: null, last: '', ok: null, docText: undefined };
       this.modeInfo = url;
       this.freshScene(false);
       const st = this._pollState;
@@ -146,8 +233,14 @@
         try {
           const r = await fetch(url, { cache: 'no-store' });
           if (!r.ok) throw new Error('HTTP ' + r.status);
-          const cmds = parseCommandsText(await r.text());
+          const text = await r.text();
+          const cmds = parseCommandsText(text);
           if (this._pollState !== st) return;
+          // a saved GET /api/state document: reload it whenever the text changes
+          if (cmds.length === 1 && cmds[0].type === 'scene.replace' && text !== st.docText) {
+            if (st.docText !== undefined) this.freshScene(true);
+            st.docText = text; st.applied = 0;
+          }
           const sig = cmds.length ? JSON.stringify(cmds[0]) : null;
           if (cmds.length < st.applied || (st.sig !== null && sig !== st.sig)) { this.freshScene(true); st.applied = 0; } // file replaced: new run
           st.sig = sig;
@@ -239,6 +332,7 @@
       if (Array.isArray(j)) return j;
       if (j && Array.isArray(j.commands)) return j.commands;
       if (j && typeof j.type === 'string') return [j];
+      if (j && (j.state || j.objects || j.clock)) return [{ type: 'scene.replace', data: { state: j.state || j } }]; // a saved GET /api/state document
     } catch (e) { /* not one JSON document: try NDJSON */ }
     const out = [], lines = t.split(/\r?\n/);
     lines.forEach((line, k) => {
@@ -406,6 +500,10 @@
 
   // ------------------------------------------------------------ wiring
   function init() {
+    // no API input yet: start with the built-in solar system at the current UTC time
+    const t0 = Date.now();
+    App.scene = new C.Scene(t0);
+    C.loadDefaultScene(App.scene, t0);
     const canvas = $('stage');
     const view = new V(canvas, App); App.view = view;
     buildLegend();
@@ -429,7 +527,7 @@
     // view controls
     const sv = () => App.scene.view;
     const zoomFromSlider = () => Math.pow(10, +$('v-zoom').value / 1000 * 12 - 2);
-    $('v-zoom').oninput = () => { sv().zoom = zoomFromSlider(); App.scene.viewExplicit = true; view.invalidate(); };
+    $('v-zoom').oninput = () => { App.viewTouched = true; sv().zoom = zoomFromSlider(); App.scene.viewExplicit = true; view.invalidate(); };
     $('v-zin').onclick = () => view.zoomAt(1.5, view.W / 2, view.H / 2);
     $('v-zout').onclick = () => view.zoomAt(1 / 1.5, view.W / 2, view.H / 2);
     $('v-tilt').oninput = () => { sv().tilt = +$('v-tilt').value; view.userChanged(); };
@@ -438,7 +536,7 @@
     $('v-top').onclick = () => { sv().tilt = 0; sv().rotation = 0; view.userChanged(); };
     $('v-obl').onclick = () => { sv().tilt = 58; sv().rotation = -25; view.userChanged(); };
     $('v-follow').onchange = () => { const id = $('v-follow').value; sv().follow = id || null; view.userChanged(); };
-    document.querySelectorAll('.chip[data-layer]').forEach((b) => { b.onclick = () => { sv()[b.dataset.layer] = !sv()[b.dataset.layer]; view.invalidate(); syncControls(); }; });
+    document.querySelectorAll('.chip[data-layer]').forEach((b) => { b.onclick = () => { App.viewTouched = true; sv()[b.dataset.layer] = !sv()[b.dataset.layer]; view.invalidate(); syncControls(); }; });
     $('legend-toggle').onclick = () => $('legend').classList.toggle('collapsed');
     if (narrow()) { $('legend').classList.add('collapsed'); $('side').classList.add('closed'); }
     $('side-toggle').onclick = () => $('side').classList.toggle('closed');
@@ -450,6 +548,9 @@
     $('r-speed').onchange = () => { if (App.replay) App.replay.speed = +$('r-speed').value; $('r-speed').blur(); };
 
     // ?hide=time,legend  (local hide; commands can still change it later)
+    // ?view=local / ?ui=local : this browser ignores shared view.set / ui.set commands (and the view/ui in snapshots)
+    App.localView = params.get('view') === 'local';
+    App.localUi = params.get('ui') === 'local';
     const hide = (params.get('hide') || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (hide.length) App.apply({ type: 'ui.set', data: hide.indexOf('all') >= 0 ? { all: false } : hide.reduce((o, g) => { if (C.UI_GROUPS.indexOf(g) >= 0) o[g] = false; return o; }, {}) }, Date.now(), 'api');
 
@@ -498,6 +599,16 @@
     /** Apply one command at an explicit wall time (ms). */
     apply(cmd, wallMs) { return App.apply(cmd, wallMs, 'api'); },
     state() { return JSON.parse(JSON.stringify(App.scene.toJSON(App.now()))); },
+    snapshot() { return JSON.parse(JSON.stringify(App.scene.snapshot())); },
+    loadSnapshot(doc) {
+      const s = new C.Scene(App.now());
+      const r = s.loadSnapshot(doc, App.now());
+      if (!r.ok) return r;
+      App.scene = s; App.flashes = []; App.lastObjCount = -1;
+      App.applyUi(); App.syncControls(); if (App.view) App.view.invalidate();
+      return { ok: true };
+    },
+    seq() { return App.lastSeq; },
     now() { return App.now(); },
     simTime() { return App.simT(); },
     position(id, t) { return App.scene.position(id, t === undefined ? App.simT() : (typeof t === 'string' ? App.scene.parseTime('t', t) : t)); },

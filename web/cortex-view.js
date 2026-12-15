@@ -127,6 +127,7 @@
     refreshCamera() { this.setupCamera(this.app.simT()); }
 
     userChanged() {
+      this.app.viewTouched = true;
       this.app.scene.viewExplicit = true;
       this.dirty = true;
       this.app.syncControls();
@@ -245,6 +246,7 @@
         if (T >= t.start_t && T <= t.arrive_t) { activeTx.push(t); busy.add(pairKey(t.from, t.to)); }
       }
       const drawnPairs = new Set();
+      this.linkLabels = [];
       for (const l of sc.links.values()) {
         const a = pos.get(l.from), b = pos.get(l.to);
         if (!a || !b) continue;
@@ -278,6 +280,8 @@
 
       // Labels last, highest priority first, skipping overlaps.
       if (v.labels || this.selected) this.drawLabels(items);
+      else { this.labelBoxes = []; this.bodyBoxes = items.map((it) => ({ x: it.s.x - 6, y: it.s.y - 6, w: 12, h: 12 })); }
+      if (v.labels) this.drawLinkLabels();
       this.drawSelection(pos, nowMs);
       this.drawScaleBar();
       this.drawGizmo();
@@ -403,10 +407,7 @@
         ctx.strokeStyle = LINK_COLOR.down; ctx.lineWidth = 1.3; ctx.setLineDash([6, 6]);
       } else { ctx.strokeStyle = base; ctx.lineWidth = 1; }
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      if (l.label && this.view.labels) {
-        ctx.shadowBlur = 0; ctx.setLineDash([]); ctx.font = '11px ' + FONT; ctx.fillStyle = 'rgba(190,205,235,0.85)';
-        ctx.fillText(l.label, (a.x + b.x) / 2 + 4, (a.y + b.y) / 2 - 4);
-      }
+      if (l.label && this.view.labels) this.linkLabels.push({ a, b, text: l.label }); // drawn later, with the labels
       ctx.restore();
     }
 
@@ -487,6 +488,9 @@
 
     drawLabels(items) {
       const ctx = this.ctx, boxes = [], v = this.view;
+      this.labelBoxes = boxes;
+      // objects themselves count as occupied, so link labels don't sit on top of a body
+      this.bodyBoxes = items.map((it) => { const h = this.hits.find((q) => q.id === it.o.id); const rr = h ? h.rr : 6; return { x: it.s.x - rr, y: it.s.y - rr, w: 2 * rr, h: 2 * rr }; });
       ctx.font = FONT; ctx.textBaseline = 'alphabetic';
       const order = items.slice().sort((a, b) => (KIND_PRIO[a.o.kind] - KIND_PRIO[b.o.kind]));
       // selected first so it always wins a collision
@@ -505,6 +509,34 @@
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,6,14,0.85)'; ctx.strokeText(text, box.x, s.y - 4);
         ctx.fillStyle = force ? '#ffffff' : 'rgba(222,232,252,0.95)'; ctx.fillText(text, box.x, s.y - 4);
       }
+    }
+
+    /**
+     * Link labels. Normally at the middle of the link; if that spot is taken by an object label
+     * (e.g. "blocked by the Sun" on top of the Sun's label in top-down view) or another link label,
+     * try nearby spots along the link and to either side of it.
+     */
+    drawLinkLabels() {
+      const ctx = this.ctx, boxes = (this.labelBoxes || []).concat(this.bodyBoxes || []);
+      ctx.save(); ctx.font = '11px ' + FONT; ctx.textBaseline = 'alphabetic';
+      const hit = (r) => boxes.some((b) => r.x < b.x + b.w + 3 && r.x + r.w + 3 > b.x && r.y < b.y + b.h + 2 && r.y + r.h + 2 > b.y);
+      for (const L of this.linkLabels || []) {
+        const w = ctx.measureText(L.text).width, h = 13;
+        const dx = L.b.x - L.a.x, dy = L.b.y - L.a.y, len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len; // unit normal
+        let best = null;
+        const tries = [[0.5, 0], [0.38, 0], [0.62, 0], [0.5, 16], [0.5, -16], [0.3, 0], [0.7, 0], [0.38, 16], [0.62, -16], [0.5, 30], [0.5, -30]];
+        for (const [f, off] of tries) {
+          const cx = L.a.x + dx * f + nx * off, cy = L.a.y + dy * f + ny * off;
+          const r = { x: cx - w / 2, y: cy - h / 2 - 2, w, h };
+          if (!hit(r)) { best = r; break; }
+        }
+        if (!best) { const cx = (L.a.x + L.b.x) / 2, cy = (L.a.y + L.b.y) / 2; best = { x: cx - w / 2, y: cy - h / 2 - 2, w, h }; }
+        boxes.push(best);
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(3,6,14,0.85)'; ctx.strokeText(L.text, best.x, best.y + 11);
+        ctx.fillStyle = 'rgba(190,205,235,0.9)'; ctx.fillText(L.text, best.x, best.y + 11);
+      }
+      ctx.restore();
     }
 
     drawTransmission(t, pos, T) {

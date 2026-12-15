@@ -7,6 +7,10 @@
 # Environment:
 #   CORTEX=http://127.0.0.1:8080   where the relay listens
 #   DEMO_UPLOAD=1                  also upload a sprite via POST /api/images and use it for Ceres
+#   DEMO_STATE=1                   at the end: save the scene (GET /api/state), reset, and restore it (PUT /api/state)
+#
+# Needs a relay that implements API.md v0.2 (state, snapshots). Invalid commands are refused by the
+# relay with HTTP 400 and an explanation, and this script stops (curl -f) when that happens.
 #
 # ALL POSITIONS BELOW ARE MADE-UP EXAMPLE ORBITS, NOT REAL EPHEMERIS. They are chosen
 # so that Mars sits roughly behind the Sun as seen from Earth, so the direct link is
@@ -19,9 +23,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 call() {
   local method="$1" path="$2" body="${3:-}"
   if [ -n "$body" ]; then
-    out=$(curl -sS -X "$method" "$BASE$path" -H 'Content-Type: application/json' --data-binary "$body")
+    out=$(curl -sS --fail-with-body -X "$method" "$BASE$path" -H 'Content-Type: application/json' --data-binary "$body")
   else
-    out=$(curl -sS -X "$method" "$BASE$path")
+    out=$(curl -sS --fail-with-body -X "$method" "$BASE$path")
   fi
   printf '%-7s %-28s %s\n' "$method" "$path" "$out"
 }
@@ -47,8 +51,8 @@ call PUT /api/objects/mars "$(cat <<'JSON5'
   // Mars: example elements, phased so Mars is almost opposite Earth (behind the Sun)
   kind: 'planet', name: 'Mars', radius_km: 3389.5,
   image: {
-    url: 'img/mars-simple.svg', size_px: 22,
-    lod: [ { min_zoom: 4000, url: 'img/mars-detail.svg', size_px: 84 }, ],  // detailed sprite when zoomed in
+    url: 'web/img/mars-simple.svg', size_px: 22,
+    lod: [ { min_zoom: 4000, url: 'web/img/mars-detail.svg', size_px: 84 }, ],  // detailed sprite when zoomed in
   },
   orbit: { a: 1.524, e: 0.0934, i: 1.85, raan: 49.56, argp: 286.5, m0: 206.2, period: '686.98d', },
 }
@@ -116,5 +120,15 @@ if [ "${1:-}" = "tour" ]; then
   sleep 6
   call PUT /api/view '{follow:null, tilt:0, rotation:0, fit:true}'
   call PUT /api/clock '{rate:"100"}'
+fi
+if [ "${DEMO_STATE:-0}" = "1" ]; then
+  sleep 2
+  echo "== save the scene, clear it, restore it"
+  curl -sS --fail-with-body "$BASE/api/state" > /tmp/cortex-scene.json
+  echo "saved $(wc -c < /tmp/cortex-scene.json | tr -d ' ') bytes to /tmp/cortex-scene.json"
+  call POST '/api/reset?all=true'
+  sleep 2
+  curl -sS --fail-with-body -X PUT "$BASE/api/state" -H 'Content-Type: application/json' --data-binary @/tmp/cortex-scene.json; echo
+  curl -sS --fail-with-body "$BASE/api/objects" | head -c 200; echo " ..."
 fi
 echo "done."

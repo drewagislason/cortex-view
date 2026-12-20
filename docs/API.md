@@ -228,6 +228,14 @@ Orbits and paths are evaluated at `sim_t` every frame; the simulator only sends 
 relay's `wall_ms` stamp (corrected for clock differences using `server_wall_ms` from `hello`), so late joiners and replays see the same
 clock as everybody else.
 
+**Dates on the clock.** The clock panel shows the sim date and time in UTC, in the ISO form `2026-12-20 02:56:32 UTC`. For dates before
+**1582-10-15** (when the Gregorian calendar was introduced) it uses the **Julian calendar** instead, written as
+`5 Dec 7 BC 04:52:36 UTC (Julian)`, because historical dates before then are normally given in the Julian calendar. BC years use the
+historical numbering, which has no year 0: astronomical year 0 is 1 BC and astronomical year -6 is 7 BC. Times themselves are unchanged:
+a numeric sim time is still seconds since the epoch, and it may be negative for dates before the epoch (for example
+`t = -63274201643.52` is 5 December 7 BC). ISO date strings in commands cannot be negative, so give BC dates
+as numeric sim times.
+
 ---
 
 ## 4. Command reference

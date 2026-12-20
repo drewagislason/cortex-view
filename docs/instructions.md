@@ -100,6 +100,23 @@ CORTEX=http://127.0.0.1:8080 ./examples/horizons.sh 499 mars planet 2026-12-11 2
 Fetches Mars' heliocentric ecliptic vectors (AU) from `ssd.jpl.nasa.gov/api/horizons.api` and sends them as a waypoint path; the viewer
 interpolates between them. (Verified against the live API on 2026-12-11. Docs: <https://ssd-api.jpl.nasa.gov/doc/horizons.html>.)
 
+## Historical replays: the 7 BC and 6 BC conjunctions
+
+Three replay files in `examples/` show the planets as they were seen from Earth in 7 BC and 6 BC (Julian calendar dates):
+
+| File | Opens at |
+|---|---|
+| `examples/cortex-view-7bc-jupiter-saturn.ndjson` | 5 Dec 7 BC, Jupiter and Saturn in conjunction (1&deg;03' apart) |
+| `examples/cortex-view-6bc-mars-jupiter-saturn.ndjson` | 20 Feb 6 BC, Mars, Jupiter and Saturn grouped within about 6.5&deg; |
+| `examples/cortex-view-7bc-6bc-conjunctions.ndjson` | one timeline from Nov 7 BC to Mar 6 BC, opening at the Dec 7 BC conjunction |
+
+Open one with **Open replay&hellip;**, drop it onto the page, or serve the folder and open
+`index.html?replay=examples/cortex-view-7bc-jupiter-saturn.ndjson`. Each file contains the Sun, Earth, Mars, Jupiter and Saturn at daily
+positions from NASA/JPL DE431 (heliocentric ecliptic J2000), with lines of sight drawn from Earth to Mars, Jupiter and Saturn. The sim clock
+starts paused; use the time controls (step, or play at 1 day per second) to move through the days. In the combined file the replay bar also
+jumps to the 20 Feb 6 BC grouping after 10 minutes of replay time and to the 4 Mar 6 BC Mars&ndash;Jupiter close pass after 20 minutes
+(drag the replay slider, or use a higher replay speed). Dates before 1582 are shown on the clock in the Julian calendar.
+
 ## Tests
 
 ```bash

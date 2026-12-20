@@ -345,9 +345,36 @@
   }
 
   // ------------------------------------------------------------------- UI
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const GREGORIAN_START_JD = 2299160.5; // 1582-10-15 Gregorian; earlier dates are shown in the Julian calendar
+
+  /** Julian calendar date of a Julian day number (proleptic Julian calendar). Year is astronomical (0 = 1 BC, -6 = 7 BC). */
+  function julianCalendar(jd) {
+    const Z = Math.floor(jd + 0.5), F = jd + 0.5 - Z;
+    const B = Z + 1524;
+    const C = Math.floor((B - 122.1) / 365.25);
+    const D = Math.floor(365.25 * C);
+    const E = Math.floor((B - D) / 30.6001);
+    const day = B - D - Math.floor(30.6001 * E) + F;
+    const month = E < 14 ? E - 1 : E - 13;
+    const year = month > 2 ? C - 4716 : C - 4715;
+    return { year, month, day };
+  }
+
   function fmtClockDate(sc, wallMs) {
     const ms = sc.simUnixMs(wallMs);
     if (!isFinite(ms) || Math.abs(ms) > 8.6e15) return 't = ' + sc.clockNow(wallMs).toExponential(3) + ' s';
+    const jd = ms / 86400000 + 2440587.5;
+    if (jd < GREGORIAN_START_JD) {
+      // Julian calendar, the calendar used for historical dates before October 1582
+      const c = julianCalendar(jd);
+      let d = Math.floor(c.day + 1e-9);
+      let secs = Math.round((c.day - d) * 86400);
+      if (secs >= 86400) { secs -= 86400; d += 1; }
+      const hh = String(Math.floor(secs / 3600)).padStart(2, '0'), mm = String(Math.floor(secs / 60) % 60).padStart(2, '0'), ss = String(secs % 60).padStart(2, '0');
+      const yr = c.year <= 0 ? (1 - c.year) + ' BC' : 'AD ' + c.year;
+      return d + ' ' + MONTHS[c.month - 1] + ' ' + yr + ' ' + hh + ':' + mm + ':' + ss + ' UTC (Julian)';
+    }
     return new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
   }
   function fmtRate(rate) {

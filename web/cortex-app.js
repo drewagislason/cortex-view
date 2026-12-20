@@ -35,6 +35,7 @@
     localView: false, localUi: false, viewTouched: false,
     listeners: {},
     localClock: false,
+    userRate: false,   // replay: the user chose a time scale; rewinding keeps it (re-opening the replay or local sync uses the file's)
     view: null,
     selected: null,
     autoFitDue: 0, lastObjCount: -1,
@@ -56,8 +57,12 @@
       if (wallMs === undefined || wallMs === null) wallMs = this.now();
       // ?view=local / ?ui=local: shared view/ui commands are ignored in this browser
       if (cmd && source !== 'local' && ((cmd.type === 'view.set' && this.localView) || (cmd.type === 'ui.set' && this.localUi))) return { ok: true, ignored: true };
+      // replay: once the user has chosen a time scale, later clock commands in the file move/pause the clock but keep that rate
+      const keepRate = this.mode === 'replay' && this.userRate && source === 'replay' && cmd && cmd.type === 'clock.set'
+        && cmd.data && typeof cmd.data === 'object' && cmd.data.rate !== undefined ? this.scene.clock.rate : null;
       const r = (cmd && (cmd.type === 'scene.replace' || cmd.type === 'snapshot'))
         ? this.applySnapshotCmd(cmd, wallMs, source) : this.scene.apply(cmd, wallMs);
+      if (r.ok && keepRate !== null) this.scene.clock.rate = keepRate;
       if (!r.ok) {
         const e = { error: r.error, command: cmd, at: new Date().toISOString() };
         this.errors.push(e); if (this.errors.length > 200) this.errors.shift();
@@ -66,7 +71,10 @@
         return r;
       }
       const type = cmd.type || '';
-      if (source === 'local') { if (type.indexOf('clock.') === 0) this.localClock = true; }
+      if (source === 'local') {
+        if (type.indexOf('clock.') === 0) this.localClock = true;
+        if (type === 'clock.set' && cmd.data && typeof cmd.data === 'object' && cmd.data.rate !== undefined) this.userRate = true;
+      }
       else if (type.indexOf('clock.') === 0 || type === 'reset') this.localClock = false;
       if (r.effect) {
         const fresh = Math.abs(this.now() - wallMs) < 1500;
@@ -269,6 +277,7 @@
       const first = events[0].wall, last = events[events.length - 1].wall;
       this.mode = 'replay'; this.serverBase = ''; this.modeInfo = name || 'replay';
       this.replay = { events, idx: 0, first, last, end: last + REPLAY_TAIL_MS, V: first, playing: true, speed: +$('r-speed').value || 1 };
+      this.userRate = false; // a freshly opened replay uses the time scale recorded in the file
       this.freshScene(false);
       this.advanceReplay(first);
       $('r-play').innerHTML = '&#10073;&#10073;';
@@ -295,12 +304,16 @@
         // Keep the user's current view and UI settings: the replay's own view/ui commands are applied again while
         // rebuilding, but re-opening the replay is how the user gets the replay's settings back.
         saved = { view: Object.assign({}, this.scene.view, { center: Object.assign({}, this.scene.view.center) }),
-                  ui: Object.assign({}, this.scene.ui), explicit: this.scene.viewExplicit };
+                  ui: Object.assign({}, this.scene.ui), explicit: this.scene.viewExplicit,
+                  rate: this.userRate && !this.resyncing ? this.scene.clock.rate : null };
         R.idx = 0; R.V = R.first; this.freshScene(true);
       }
       this.advanceReplay(V);
       if (saved) {
         this.scene.view = saved.view; this.scene.ui = saved.ui; this.scene.viewExplicit = saved.explicit;
+        if (saved.rate !== null) { // keep the user's chosen time scale; the replay's clock commands set the recorded one again while rebuilding
+          this.scene.clock.rate = saved.rate; this.userRate = true; this.localClock = true;
+        }
         this.applyUi(); this.syncControls();
       }
       this.view.invalidate();
@@ -309,7 +322,11 @@
     resync() {
       if (this.mode === 'live') this.connectLive(this.serverBase, false);
       else if (this.mode === 'poll') this.startPoll(this._pollState.url, this._pollState.every);
-      else if (this.mode === 'replay') this.seekReplay(this.replay.V - 0.0001);
+      else if (this.mode === 'replay') { // local sync: go back to the replay's own clock, including its time scale
+        this.userRate = false; this.resyncing = true;
+        try { this.seekReplay(this.replay.V - 0.0001); } finally { this.resyncing = false; }
+        this.localClock = false;
+      }
       else this.localClock = false;
     },
 

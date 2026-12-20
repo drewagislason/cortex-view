@@ -140,7 +140,8 @@ tests/relay-conformance.sh http://127.0.0.1:8080
   Outside replay mode only the play / pause button is shown.
 * **View settings in a replay:** opening or re-opening a replay applies the view, camera and layer settings stored in the file.
   After that, restarting the replay, scrubbing back to the beginning, or playing again after the end keeps the view settings you chose
-  (zoom, pan, tilt, rotation, Fit / Top / 3D, Follow and the layer toggles). Re-open the replay to get the file's settings back.
+  (zoom, pan, tilt, rotation, Fit / Top / 3D, Follow and the layer toggles) and the time scale you chose (for example 10 d/s).
+  Re-open the replay, or click **local sync** next to the time scale, to get the file's settings and time scale back.
 * **Panels:** time controls (step / rate), View panel (zoom, tilt, rotate, Fit / Top / 3D, Follow), layer toggles (Orbits, Paths, Trails,
   Labels, Grid), legend, transmissions list. Commands can hide any of them (`ui.set`, `?hide=`) for a clean projector view.
 * Local changes you make on screen stay in your browser; commands from the relay override them.

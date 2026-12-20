@@ -290,10 +290,19 @@
     seekReplay(V) {
       const R = this.replay; if (!R) return;
       V = Math.max(R.first, Math.min(R.end, V));
-      if (V < R.V) { // rewind: rebuild from the start, keep the camera
+      let saved = null;
+      if (V < R.V) { // rewind: rebuild from the start
+        // Keep the user's current view and UI settings: the replay's own view/ui commands are applied again while
+        // rebuilding, but re-opening the replay is how the user gets the replay's settings back.
+        saved = { view: Object.assign({}, this.scene.view, { center: Object.assign({}, this.scene.view.center) }),
+                  ui: Object.assign({}, this.scene.ui), explicit: this.scene.viewExplicit };
         R.idx = 0; R.V = R.first; this.freshScene(true);
       }
       this.advanceReplay(V);
+      if (saved) {
+        this.scene.view = saved.view; this.scene.ui = saved.ui; this.scene.viewExplicit = saved.explicit;
+        this.applyUi(); this.syncControls();
+      }
       this.view.invalidate();
     },
 
@@ -391,7 +400,8 @@
     const ui = App.scene.ui;
     C.UI_GROUPS.forEach((g) => document.body.classList.toggle('hide-' + g, !ui[g]));
     const rb = App.mode === 'replay';
-    $('replaybar').hidden = !rb;
+    $('replaybar').hidden = false; // the play / pause button is always available; the replay-only parts are hidden by CSS outside replay
+    document.body.classList.toggle('replay-mode', rb);
     const has = rb && ui.replay;
     document.body.classList.toggle('has-replay', has);
     $('legend').classList.toggle('has-replay', has);
@@ -407,6 +417,12 @@
    * Pause stops both; resume continues both from where they stopped, at the current sim rate and replay speed.
    * Both play buttons and the Space key use these functions.
    */
+  /** One tick = 1 second of playback at the current time scale: |rate| sim seconds (1 s when the rate is 0). */
+  function tickSeconds() {
+    const r = Math.abs(App.scene.clock.rate);
+    return r > 0 ? r : 1;
+  }
+
   const isPaused = () => App.scene.clock.paused || (App.mode === 'replay' && !!App.replay && !App.replay.playing);
   const localClockCmd = (type, data) => App.apply({ type, data }, App.now(), 'local');
 
@@ -466,7 +482,6 @@
     $('clock-date').textContent = fmtClockDate(sc, wall);
     const c = sc.clock;
     $('clock-sub').innerHTML = (isPaused() ? '<span class="paused">PAUSED</span> \u00b7 ' : '') + 't = ' + nf.format(T) + ' s \u00b7 ' + fmtRate(c.rate);
-    $('t-play').innerHTML = isPaused() ? '&#9654;' : '&#10073;&#10073;';
     $('t-local').hidden = !App.localClock;
     // rate select
     const rs = $('t-rate');
@@ -508,8 +523,8 @@
       const R = App.replay, tot = R.end - R.first, cur = Math.min(R.V, R.end) - R.first;
       if (document.activeElement !== $('r-slider')) $('r-slider').value = Math.round(cur / tot * 1000);
       $('r-time').textContent = mmss(cur) + ' / ' + mmss(tot);
-      $('r-play').innerHTML = isPaused() ? '&#9654;' : '&#10073;&#10073;';
     }
+    $('r-play').innerHTML = isPaused() ? '&#9654;' : '&#10073;&#10073;';
     App.updateInfo();
   }
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -568,9 +583,8 @@
 
     const local = (type, data) => App.apply({ type, data }, App.now(), 'local');
 
-    $('t-play').onclick = () => togglePause();
-    $('t-back').onclick = () => local('clock.step', { dt: -(+$('t-step').value) });
-    $('t-fwd').onclick = () => local('clock.step', { dt: +$('t-step').value });
+    $('t-back').onclick = () => local('clock.step', { dt: -tickSeconds() });
+    $('t-fwd').onclick = () => local('clock.step', { dt: tickSeconds() });
     rs.onchange = () => {
       const p = RATE_PRESETS[+rs.value];
       if (p) {
@@ -606,7 +620,7 @@
     $('side-toggle').onclick = () => $('side').classList.toggle('closed');
 
     // replay bar
-    $('r-play').onclick = () => { if (App.replay) togglePause(); };
+    $('r-play').onclick = () => togglePause();
     $('r-restart').onclick = () => { if (App.replay) { App.seekReplay(App.replay.first); App.replay.playing = true; } }; // back to the start, as recorded in the file
     $('r-slider').oninput = () => { const R = App.replay; if (R) App.seekReplay(R.first + (R.end - R.first) * (+$('r-slider').value / 1000)); };
     $('r-speed').onchange = () => { if (App.replay) App.replay.speed = +$('r-speed').value; $('r-speed').blur(); };

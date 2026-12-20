@@ -383,3 +383,22 @@ test('clock: choosing a new time scale while paused starts the clock at that sca
   near(s.clockNow(20000), 864000);
   assert.strictEqual(s.clock.paused, true);
 });
+
+test('clock: one tick is one second of playback at the current time scale (- and + buttons)', () => {
+  const tick = (s) => Math.abs(s.clock.rate) || 1;   // same rule as the viewer's - / + buttons
+  const s = new C.Scene(0);
+  ok(s.apply({ type: 'clock.set', data: { t: 0, rate: 1, paused: true } }, 0));
+  ok(s.apply({ type: 'clock.step', data: { dt: tick(s) } }, 0));
+  near(s.clockNow(0), 1);                              // 1x real time: 1 tick = 1 s
+  ok(s.apply({ type: 'clock.set', data: { rate: '1d/s' } }, 0));
+  ok(s.apply({ type: 'clock.step', data: { dt: tick(s) } }, 0));
+  near(s.clockNow(0), 1 + 86400);                      // 1 d/s: 1 tick = 1 day
+  ok(s.apply({ type: 'clock.set', data: { rate: '10d/s' } }, 0));
+  ok(s.apply({ type: 'clock.step', data: { dt: tick(s) } }, 0));
+  near(s.clockNow(0), 1 + 86400 + 864000);             // 10 d/s: 1 tick = 10 days
+  ok(s.apply({ type: 'clock.step', data: { dt: -tick(s) } }, 0));
+  near(s.clockNow(0), 1 + 86400);                      // back one tick
+  assert.strictEqual(s.clock.paused, true);            // stepping does not change paused
+  ok(s.apply({ type: 'clock.set', data: { rate: '-10d/s' } }, 0));
+  near(tick(s), 864000);                               // negative rates: tick size is the magnitude
+});

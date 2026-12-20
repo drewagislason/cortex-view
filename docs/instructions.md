@@ -113,7 +113,9 @@ Three replay files in `examples/` show the planets as they were seen from Earth 
 Open one with **Open replay&hellip;**, drop it onto the page, or serve the folder and open
 `index.html?replay=examples/cortex-view-7bc-jupiter-saturn.ndjson`. Each file contains the Sun, Earth, Mars, Jupiter and Saturn at daily
 positions from NASA/JPL DE431 (heliocentric ecliptic J2000), with lines of sight drawn from Earth to Mars, Jupiter and Saturn. The sim clock
-starts paused; use the time controls (step, or play at 1 day per second) to move through the days. In the combined file the replay bar also
+starts paused; choose a time scale (for example 10 d/s) or press play to move through the days. Either play button
+(the clock controls at the top right, or the replay bar at the bottom) and the Space key pause and resume both the sim clock and
+the replay, so pausing stops the planets and the date, and resuming continues from the same moment at the chosen time scale. In the combined file the replay bar also
 jumps to the 20 Feb 6 BC grouping after 10 minutes of replay time and to the 4 Mar 6 BC Mars&ndash;Jupiter close pass after 20 minutes
 (drag the replay slider, or use a higher replay speed). Dates before 1582 are shown on the clock in the Julian calendar.
 

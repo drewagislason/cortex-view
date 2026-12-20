@@ -399,6 +399,34 @@
   }
   App.applyUi = applyUi;
 
+  /*
+   * Pause / resume.
+   * Outside replay, the clock button pauses and resumes the sim clock.
+   * In replay mode the replay position (the wall time of the recording) advances while the replay plays, and the sim
+   * clock runs from it. So nothing moves when the sim clock is paused or the replay is stopped (or has reached its end).
+   * Pause stops both; resume continues both from where they stopped, at the current sim rate and replay speed.
+   * Both play buttons and the Space key use these functions.
+   */
+  const isPaused = () => App.scene.clock.paused || (App.mode === 'replay' && !!App.replay && !App.replay.playing);
+  const localClockCmd = (type, data) => App.apply({ type, data }, App.now(), 'local');
+
+  function pauseAll() {
+    const R = App.replay;
+    if (App.mode === 'replay' && R) R.playing = false;
+    if (!App.scene.clock.paused) localClockCmd('clock.set', { paused: true });
+    if (App.view) App.view.invalidate();
+  }
+  function resumeAll() {
+    const R = App.replay;
+    if (App.mode === 'replay' && R) {
+      if (R.V >= R.end) App.seekReplay(R.first); // replay finished: start again from the beginning
+      R.playing = true;
+    }
+    if (App.scene.clock.paused) localClockCmd('clock.set', { paused: false });
+    if (App.view) App.view.invalidate();
+  }
+  const togglePause = () => { if (isPaused()) resumeAll(); else pauseAll(); };
+
   function syncControls() {
     const v = App.scene.view;
     const zs = $('v-zoom');
@@ -437,8 +465,8 @@
     // clock
     $('clock-date').textContent = fmtClockDate(sc, wall);
     const c = sc.clock;
-    $('clock-sub').innerHTML = (c.paused ? '<span class="paused">PAUSED</span> \u00b7 ' : '') + 't = ' + nf.format(T) + ' s \u00b7 ' + fmtRate(c.rate);
-    $('t-play').innerHTML = c.paused ? '&#9654;' : '&#10073;&#10073;';
+    $('clock-sub').innerHTML = (isPaused() ? '<span class="paused">PAUSED</span> \u00b7 ' : '') + 't = ' + nf.format(T) + ' s \u00b7 ' + fmtRate(c.rate);
+    $('t-play').innerHTML = isPaused() ? '&#9654;' : '&#10073;&#10073;';
     $('t-local').hidden = !App.localClock;
     // rate select
     const rs = $('t-rate');
@@ -480,7 +508,7 @@
       const R = App.replay, tot = R.end - R.first, cur = Math.min(R.V, R.end) - R.first;
       if (document.activeElement !== $('r-slider')) $('r-slider').value = Math.round(cur / tot * 1000);
       $('r-time').textContent = mmss(cur) + ' / ' + mmss(tot);
-      $('r-play').innerHTML = R.playing ? '&#10073;&#10073;' : '&#9654;';
+      $('r-play').innerHTML = isPaused() ? '&#9654;' : '&#10073;&#10073;';
     }
     App.updateInfo();
   }
@@ -539,10 +567,19 @@
     RATE_PRESETS.forEach((p, k) => { const o = document.createElement('option'); o.value = String(k); o.textContent = p[1]; rs.appendChild(o); });
 
     const local = (type, data) => App.apply({ type, data }, App.now(), 'local');
-    $('t-play').onclick = () => local('clock.set', { paused: !App.scene.clock.paused });
+
+    $('t-play').onclick = () => togglePause();
     $('t-back').onclick = () => local('clock.step', { dt: -(+$('t-step').value) });
     $('t-fwd').onclick = () => local('clock.step', { dt: +$('t-step').value });
-    rs.onchange = () => { const p = RATE_PRESETS[+rs.value]; if (p) local('clock.set', { rate: p[0], paused: false }); rs.blur(); };
+    rs.onchange = () => {
+      const p = RATE_PRESETS[+rs.value];
+      if (p) {
+        local('clock.set', { rate: p[0], paused: false }); // choosing a time scale starts the sim clock
+        const R = App.replay;
+        if (App.mode === 'replay' && R && !R.playing && R.V < R.end) R.playing = true; // and the replay, if it was stopped
+      }
+      rs.blur();
+    };
     $('t-sync').onclick = (e) => { e.preventDefault(); App.resync(); };
 
     $('btn-open').onclick = () => $('file').click();
@@ -569,8 +606,8 @@
     $('side-toggle').onclick = () => $('side').classList.toggle('closed');
 
     // replay bar
-    $('r-play').onclick = () => { const R = App.replay; if (!R) return; if (!R.playing && R.V >= R.end) App.seekReplay(R.first); R.playing = !R.playing; };
-    $('r-restart').onclick = () => { if (App.replay) { App.seekReplay(App.replay.first); App.replay.playing = true; } };
+    $('r-play').onclick = () => { if (App.replay) togglePause(); };
+    $('r-restart').onclick = () => { if (App.replay) { App.seekReplay(App.replay.first); App.replay.playing = true; } }; // back to the start, as recorded in the file
     $('r-slider').oninput = () => { const R = App.replay; if (R) App.seekReplay(R.first + (R.end - R.first) * (+$('r-slider').value / 1000)); };
     $('r-speed').onchange = () => { if (App.replay) App.replay.speed = +$('r-speed').value; $('r-speed').blur(); };
 
@@ -583,6 +620,14 @@
 
     applyUi(); syncControls();
     document.addEventListener('visibilitychange', () => view.invalidate());
+    // Space: pause / resume (not while typing in a control)
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== ' ' && e.code !== 'Space') return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A') return;
+      e.preventDefault();
+      togglePause();
+    });
 
     // main loop
     let lastPerf = performance.now();

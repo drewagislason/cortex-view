@@ -354,3 +354,32 @@ test('positions pushed from outside: static pos replaces an orbit; timestamped w
   ok(put(s, { id: 'mars', orbit: { a: 1.524, period: '687d' } })); // back to a self-propagated orbit
   assert.strictEqual(s.objects.get('mars').motion.type, 'orbit');
 });
+
+test('clock: pause freezes sim time, resume continues from the paused time at the current rate', () => {
+  const s = new C.Scene(0);
+  ok(s.apply({ type: 'clock.set', data: { t: 1000, rate: '10d/s', paused: false } }, 0));
+  near(s.clockNow(2000), 1000 + 2 * 864000);            // 2 s at 10 d/s
+  ok(s.apply({ type: 'clock.set', data: { paused: true } }, 2000));
+  const frozen = s.clockNow(2000);
+  near(frozen, 1000 + 2 * 864000);
+  near(s.clockNow(5000), frozen);                        // stays frozen while paused
+  near(s.clockNow(60000), frozen);
+  assert.strictEqual(s.clock.rate, 864000);              // pause keeps the rate
+  ok(s.apply({ type: 'clock.set', data: { paused: false } }, 60000));
+  near(s.clockNow(60000), frozen);                       // resumes from the paused time, no jump
+  near(s.clockNow(61000), frozen + 864000);              // and runs at 10 d/s again
+});
+
+test('clock: choosing a new time scale while paused starts the clock at that scale', () => {
+  const s = new C.Scene(0);
+  ok(s.apply({ type: 'clock.set', data: { t: 0, rate: '1d/s', paused: true } }, 0));
+  near(s.clockNow(3000), 0);
+  ok(s.apply({ type: 'clock.set', data: { rate: '10d/s', paused: false } }, 3000));
+  near(s.clockNow(4000), 864000);
+  ok(s.apply({ type: 'clock.step', data: { dt: '1d' } }, 4000));   // stepping works while running
+  near(s.clockNow(4000), 864000 + 86400);
+  ok(s.apply({ type: 'clock.set', data: { paused: true } }, 4000));
+  ok(s.apply({ type: 'clock.step', data: { dt: '-1d' } }, 9000));  // and while paused
+  near(s.clockNow(20000), 864000);
+  assert.strictEqual(s.clock.paused, true);
+});

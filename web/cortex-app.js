@@ -35,6 +35,7 @@
     localView: false, localUi: false, viewTouched: false,
     listeners: {},
     localClock: false,
+    userRate: false,   // replay: the user chose a time scale; rewinding keeps it (re-opening the replay or local sync uses the file's)
     view: null,
     selected: null,
     autoFitDue: 0, lastObjCount: -1,
@@ -56,8 +57,12 @@
       if (wallMs === undefined || wallMs === null) wallMs = this.now();
       // ?view=local / ?ui=local: shared view/ui commands are ignored in this browser
       if (cmd && source !== 'local' && ((cmd.type === 'view.set' && this.localView) || (cmd.type === 'ui.set' && this.localUi))) return { ok: true, ignored: true };
+      // replay: once the user has chosen a time scale, later clock commands in the file move/pause the clock but keep that rate
+      const keepRate = this.mode === 'replay' && this.userRate && source === 'replay' && cmd && cmd.type === 'clock.set'
+        && cmd.data && typeof cmd.data === 'object' && cmd.data.rate !== undefined ? this.scene.clock.rate : null;
       const r = (cmd && (cmd.type === 'scene.replace' || cmd.type === 'snapshot'))
         ? this.applySnapshotCmd(cmd, wallMs, source) : this.scene.apply(cmd, wallMs);
+      if (r.ok && keepRate !== null) this.scene.clock.rate = keepRate;
       if (!r.ok) {
         const e = { error: r.error, command: cmd, at: new Date().toISOString() };
         this.errors.push(e); if (this.errors.length > 200) this.errors.shift();
@@ -66,7 +71,10 @@
         return r;
       }
       const type = cmd.type || '';
-      if (source === 'local') { if (type.indexOf('clock.') === 0) this.localClock = true; }
+      if (source === 'local') {
+        if (type.indexOf('clock.') === 0) this.localClock = true;
+        if (type === 'clock.set' && cmd.data && typeof cmd.data === 'object' && cmd.data.rate !== undefined) this.userRate = true;
+      }
       else if (type.indexOf('clock.') === 0 || type === 'reset') this.localClock = false;
       if (r.effect) {
         const fresh = Math.abs(this.now() - wallMs) < 1500;
@@ -269,6 +277,7 @@
       const first = events[0].wall, last = events[events.length - 1].wall;
       this.mode = 'replay'; this.serverBase = ''; this.modeInfo = name || 'replay';
       this.replay = { events, idx: 0, first, last, end: last + REPLAY_TAIL_MS, V: first, playing: true, speed: +$('r-speed').value || 1 };
+      this.userRate = false; // a freshly opened replay uses the time scale recorded in the file
       this.freshScene(false);
       this.advanceReplay(first);
       $('r-play').innerHTML = '&#10073;&#10073;';
@@ -290,17 +299,34 @@
     seekReplay(V) {
       const R = this.replay; if (!R) return;
       V = Math.max(R.first, Math.min(R.end, V));
-      if (V < R.V) { // rewind: rebuild from the start, keep the camera
+      let saved = null;
+      if (V < R.V) { // rewind: rebuild from the start
+        // Keep the user's current view and UI settings: the replay's own view/ui commands are applied again while
+        // rebuilding, but re-opening the replay is how the user gets the replay's settings back.
+        saved = { view: Object.assign({}, this.scene.view, { center: Object.assign({}, this.scene.view.center) }),
+                  ui: Object.assign({}, this.scene.ui), explicit: this.scene.viewExplicit,
+                  rate: this.userRate && !this.resyncing ? this.scene.clock.rate : null };
         R.idx = 0; R.V = R.first; this.freshScene(true);
       }
       this.advanceReplay(V);
+      if (saved) {
+        this.scene.view = saved.view; this.scene.ui = saved.ui; this.scene.viewExplicit = saved.explicit;
+        if (saved.rate !== null) { // keep the user's chosen time scale; the replay's clock commands set the recorded one again while rebuilding
+          this.scene.clock.rate = saved.rate; this.userRate = true; this.localClock = true;
+        }
+        this.applyUi(); this.syncControls();
+      }
       this.view.invalidate();
     },
 
     resync() {
       if (this.mode === 'live') this.connectLive(this.serverBase, false);
       else if (this.mode === 'poll') this.startPoll(this._pollState.url, this._pollState.every);
-      else if (this.mode === 'replay') this.seekReplay(this.replay.V - 0.0001);
+      else if (this.mode === 'replay') { // local sync: go back to the replay's own clock, including its time scale
+        this.userRate = false; this.resyncing = true;
+        try { this.seekReplay(this.replay.V - 0.0001); } finally { this.resyncing = false; }
+        this.localClock = false;
+      }
       else this.localClock = false;
     },
 
@@ -345,9 +371,36 @@
   }
 
   // ------------------------------------------------------------------- UI
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const GREGORIAN_START_JD = 2299160.5; // 1582-10-15 Gregorian; earlier dates are shown in the Julian calendar
+
+  /** Julian calendar date of a Julian day number (proleptic Julian calendar). Year is astronomical (0 = 1 BC, -6 = 7 BC). */
+  function julianCalendar(jd) {
+    const Z = Math.floor(jd + 0.5), F = jd + 0.5 - Z;
+    const B = Z + 1524;
+    const C = Math.floor((B - 122.1) / 365.25);
+    const D = Math.floor(365.25 * C);
+    const E = Math.floor((B - D) / 30.6001);
+    const day = B - D - Math.floor(30.6001 * E) + F;
+    const month = E < 14 ? E - 1 : E - 13;
+    const year = month > 2 ? C - 4716 : C - 4715;
+    return { year, month, day };
+  }
+
   function fmtClockDate(sc, wallMs) {
     const ms = sc.simUnixMs(wallMs);
     if (!isFinite(ms) || Math.abs(ms) > 8.6e15) return 't = ' + sc.clockNow(wallMs).toExponential(3) + ' s';
+    const jd = ms / 86400000 + 2440587.5;
+    if (jd < GREGORIAN_START_JD) {
+      // Julian calendar, the calendar used for historical dates before October 1582
+      const c = julianCalendar(jd);
+      let d = Math.floor(c.day + 1e-9);
+      let secs = Math.round((c.day - d) * 86400);
+      if (secs >= 86400) { secs -= 86400; d += 1; }
+      const hh = String(Math.floor(secs / 3600)).padStart(2, '0'), mm = String(Math.floor(secs / 60) % 60).padStart(2, '0'), ss = String(secs % 60).padStart(2, '0');
+      const yr = c.year <= 0 ? (1 - c.year) + ' BC' : 'AD ' + c.year;
+      return d + ' ' + MONTHS[c.month - 1] + ' ' + yr + ' ' + hh + ':' + mm + ':' + ss + ' UTC (Julian)';
+    }
     return new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
   }
   function fmtRate(rate) {
@@ -364,13 +417,48 @@
     const ui = App.scene.ui;
     C.UI_GROUPS.forEach((g) => document.body.classList.toggle('hide-' + g, !ui[g]));
     const rb = App.mode === 'replay';
-    $('replaybar').hidden = !rb;
+    $('replaybar').hidden = false; // the play / pause button is always available; the replay-only parts are hidden by CSS outside replay
+    document.body.classList.toggle('replay-mode', rb);
     const has = rb && ui.replay;
     document.body.classList.toggle('has-replay', has);
     $('legend').classList.toggle('has-replay', has);
     $('txlist').classList.toggle('has-replay', has);
   }
   App.applyUi = applyUi;
+
+  /*
+   * Pause / resume.
+   * Outside replay, the clock button pauses and resumes the sim clock.
+   * In replay mode the replay position (the wall time of the recording) advances while the replay plays, and the sim
+   * clock runs from it. So nothing moves when the sim clock is paused or the replay is stopped (or has reached its end).
+   * Pause stops both; resume continues both from where they stopped, at the current sim rate and replay speed.
+   * Both play buttons and the Space key use these functions.
+   */
+  /** One tick = 1 second of playback at the current time scale: |rate| sim seconds (1 s when the rate is 0). */
+  function tickSeconds() {
+    const r = Math.abs(App.scene.clock.rate);
+    return r > 0 ? r : 1;
+  }
+
+  const isPaused = () => App.scene.clock.paused || (App.mode === 'replay' && !!App.replay && !App.replay.playing);
+  const localClockCmd = (type, data) => App.apply({ type, data }, App.now(), 'local');
+
+  function pauseAll() {
+    const R = App.replay;
+    if (App.mode === 'replay' && R) R.playing = false;
+    if (!App.scene.clock.paused) localClockCmd('clock.set', { paused: true });
+    if (App.view) App.view.invalidate();
+  }
+  function resumeAll() {
+    const R = App.replay;
+    if (App.mode === 'replay' && R) {
+      if (R.V >= R.end) App.seekReplay(R.first); // replay finished: start again from the beginning
+      R.playing = true;
+    }
+    if (App.scene.clock.paused) localClockCmd('clock.set', { paused: false });
+    if (App.view) App.view.invalidate();
+  }
+  const togglePause = () => { if (isPaused()) resumeAll(); else pauseAll(); };
 
   function syncControls() {
     const v = App.scene.view;
@@ -410,8 +498,7 @@
     // clock
     $('clock-date').textContent = fmtClockDate(sc, wall);
     const c = sc.clock;
-    $('clock-sub').innerHTML = (c.paused ? '<span class="paused">PAUSED</span> \u00b7 ' : '') + 't = ' + nf.format(T) + ' s \u00b7 ' + fmtRate(c.rate);
-    $('t-play').innerHTML = c.paused ? '&#9654;' : '&#10073;&#10073;';
+    $('clock-sub').innerHTML = (isPaused() ? '<span class="paused">PAUSED</span> \u00b7 ' : '') + 't = ' + nf.format(T) + ' s \u00b7 ' + fmtRate(c.rate);
     $('t-local').hidden = !App.localClock;
     // rate select
     const rs = $('t-rate');
@@ -453,8 +540,8 @@
       const R = App.replay, tot = R.end - R.first, cur = Math.min(R.V, R.end) - R.first;
       if (document.activeElement !== $('r-slider')) $('r-slider').value = Math.round(cur / tot * 1000);
       $('r-time').textContent = mmss(cur) + ' / ' + mmss(tot);
-      $('r-play').innerHTML = R.playing ? '&#10073;&#10073;' : '&#9654;';
     }
+    $('r-play').innerHTML = isPaused() ? '&#9654;' : '&#10073;&#10073;';
     App.updateInfo();
   }
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -512,10 +599,18 @@
     RATE_PRESETS.forEach((p, k) => { const o = document.createElement('option'); o.value = String(k); o.textContent = p[1]; rs.appendChild(o); });
 
     const local = (type, data) => App.apply({ type, data }, App.now(), 'local');
-    $('t-play').onclick = () => local('clock.set', { paused: !App.scene.clock.paused });
-    $('t-back').onclick = () => local('clock.step', { dt: -(+$('t-step').value) });
-    $('t-fwd').onclick = () => local('clock.step', { dt: +$('t-step').value });
-    rs.onchange = () => { const p = RATE_PRESETS[+rs.value]; if (p) local('clock.set', { rate: p[0], paused: false }); rs.blur(); };
+
+    $('t-back').onclick = () => local('clock.step', { dt: -tickSeconds() });
+    $('t-fwd').onclick = () => local('clock.step', { dt: tickSeconds() });
+    rs.onchange = () => {
+      const p = RATE_PRESETS[+rs.value];
+      if (p) {
+        local('clock.set', { rate: p[0], paused: false }); // choosing a time scale starts the sim clock
+        const R = App.replay;
+        if (App.mode === 'replay' && R && !R.playing && R.V < R.end) R.playing = true; // and the replay, if it was stopped
+      }
+      rs.blur();
+    };
     $('t-sync').onclick = (e) => { e.preventDefault(); App.resync(); };
 
     $('btn-open').onclick = () => $('file').click();
@@ -542,8 +637,8 @@
     $('side-toggle').onclick = () => $('side').classList.toggle('closed');
 
     // replay bar
-    $('r-play').onclick = () => { const R = App.replay; if (!R) return; if (!R.playing && R.V >= R.end) App.seekReplay(R.first); R.playing = !R.playing; };
-    $('r-restart').onclick = () => { if (App.replay) { App.seekReplay(App.replay.first); App.replay.playing = true; } };
+    $('r-play').onclick = () => togglePause();
+    $('r-restart').onclick = () => { if (App.replay) { App.seekReplay(App.replay.first); App.replay.playing = true; } }; // back to the start, as recorded in the file
     $('r-slider').oninput = () => { const R = App.replay; if (R) App.seekReplay(R.first + (R.end - R.first) * (+$('r-slider').value / 1000)); };
     $('r-speed').onchange = () => { if (App.replay) App.replay.speed = +$('r-speed').value; $('r-speed').blur(); };
 
@@ -556,6 +651,14 @@
 
     applyUi(); syncControls();
     document.addEventListener('visibilitychange', () => view.invalidate());
+    // Space: pause / resume (not while typing in a control)
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== ' ' && e.code !== 'Space') return;
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A') return;
+      e.preventDefault();
+      togglePause();
+    });
 
     // main loop
     let lastPerf = performance.now();

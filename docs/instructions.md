@@ -103,6 +103,25 @@ CORTEX=http://127.0.0.1:8080 ./examples/horizons.sh 499 mars planet 2026-12-11 2
 Fetches Mars' heliocentric ecliptic vectors (AU) from `ssd.jpl.nasa.gov/api/horizons.api` and sends them as a waypoint path; the viewer
 interpolates between them. (Verified against the live API on 2026-12-11. Docs: <https://ssd-api.jpl.nasa.gov/doc/horizons.html>.)
 
+## Historical replays: the 7 BC and 6 BC conjunctions
+
+Three replay files in `examples/` show the planets as they were seen from Earth in 7 BC and 6 BC (Julian calendar dates):
+
+| File | Opens at |
+|---|---|
+| `examples/cortex-view-7bc-jupiter-saturn.ndjson` | 5 Dec 7 BC, Jupiter and Saturn in conjunction (1&deg;03' apart) |
+| `examples/cortex-view-6bc-mars-jupiter-saturn.ndjson` | 20 Feb 6 BC, Mars, Jupiter and Saturn grouped within about 6.5&deg; |
+| `examples/cortex-view-7bc-6bc-conjunctions.ndjson` | one timeline from Nov 7 BC to Mar 6 BC, opening at the Dec 7 BC conjunction |
+
+Open one with **Open replay&hellip;**, drop it onto the page, or serve the folder and open
+`index.html?replay=examples/cortex-view-7bc-jupiter-saturn.ndjson`. Each file contains the Sun, Earth, Mars, Jupiter and Saturn at daily
+positions from NASA/JPL DE431 (heliocentric ecliptic J2000), with lines of sight drawn from Earth to Mars, Jupiter and Saturn. The sim clock
+starts paused; choose a time scale (for example 10 d/s) or press play to move through the days. The play button
+in the playback bar at the bottom and the Space key pause and resume both the sim clock and
+the replay, so pausing stops the planets and the date, and resuming continues from the same moment at the chosen time scale. In the combined file the replay bar also
+jumps to the 20 Feb 6 BC grouping after 10 minutes of replay time and to the 4 Mar 6 BC Mars&ndash;Jupiter close pass after 20 minutes
+(drag the replay slider, or use a higher replay speed). Dates before 1582 are shown on the clock in the Julian calendar.
+
 ## Tests
 
 ```bash
@@ -116,7 +135,17 @@ tests/relay-conformance.sh http://127.0.0.1:8080
 * **Mouse / trackpad:** wheel = zoom at the cursor, drag = pan, right-drag or Alt / Shift-drag = rotate + tilt, click an object for its info card.
 * **Touch:** drag = pan, pinch = zoom, two-finger twist = rotate.
 * **Keyboard:** `+` `-` zoom, `f` fit, arrow keys pan.
-* **Panels:** time controls (play / pause / step / rate), View panel (zoom, tilt, rotate, Fit / Top / 3D, Follow), layer toggles (Orbits, Paths, Trails,
+* **Time controls** (top right): **&minus;** and **+** step the sim clock back or forward by one tick, and the dropdown sets the time scale.
+  One tick is one second of playback at the current time scale: 1 second at 1&times; real time, 1 day at 1 d/s, 10 days at 10 d/s.
+  Stepping works while paused or playing, in replay mode and in the real-time starting scene.
+* **Playback bar** (bottom): one play / pause button, which pauses and resumes the sim clock (and the replay, in replay mode); the Space key
+  does the same. In replay mode the bar also has restart, the replay slider, the replay time and the replay speed.
+  Outside replay mode only the play / pause button is shown.
+* **View settings in a replay:** opening or re-opening a replay applies the view, camera and layer settings stored in the file.
+  After that, restarting the replay, scrubbing back to the beginning, or playing again after the end keeps the view settings you chose
+  (zoom, pan, tilt, rotation, Fit / Top / 3D, Follow and the layer toggles) and the time scale you chose (for example 10 d/s).
+  Re-open the replay, or click **local sync** next to the time scale, to get the file's settings and time scale back.
+* **Panels:** time controls (step / rate), View panel (zoom, tilt, rotate, Fit / Top / 3D, Follow), layer toggles (Orbits, Paths, Trails,
   Labels, Grid), legend, transmissions list. Commands can hide any of them (`ui.set`, `?hide=`) for a clean projector view.
 * Local changes you make on screen stay in your browser; commands from the relay override them.
 

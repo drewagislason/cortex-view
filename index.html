@@ -33,12 +33,8 @@
 
 <!-- time controls -->
 <div id="time" class="panel row" data-ui="time">
-  <button id="t-play" class="btn" title="Pause / resume the sim clock (this browser only)">&#10073;&#10073;</button>
-  <button id="t-back" class="btn" title="Step back">&#8722;</button>
-  <button id="t-fwd" class="btn" title="Step forward">+</button>
-  <select id="t-step" title="Step size">
-    <option value="1">1 s</option><option value="60">1 min</option><option value="3600">1 h</option><option value="86400">1 d</option><option value="2592000">30 d</option>
-  </select>
+  <button id="t-back" class="btn" title="Step back one tick (1 second at the current time scale)">&#8722;</button>
+  <button id="t-fwd" class="btn" title="Step forward one tick (1 second at the current time scale)">+</button>
   <select id="t-rate" title="Sim seconds per wall second"></select>
   <span id="t-local" class="badge" hidden title="You changed the clock in this browser. A new clock command from the source overrides it.">local <a href="#" id="t-sync">sync</a></span>
 </div>
@@ -86,11 +82,11 @@
 
 <!-- replay bar -->
 <div id="replaybar" class="panel row" data-ui="replay" hidden>
-  <button id="r-play" class="btn">&#9654;</button>
-  <button id="r-restart" class="btn" title="Back to start">&#8634;</button>
-  <input id="r-slider" type="range" min="0" max="1000" value="0">
-  <span id="r-time" class="mono">0:00 / 0:00</span>
-  <select id="r-speed" title="Replay speed">
+  <button id="r-play" class="btn" title="Pause / resume (Space)">&#9654;</button>
+  <button id="r-restart" class="btn replay-only" title="Back to start">&#8634;</button>
+  <input id="r-slider" class="replay-only" type="range" min="0" max="1000" value="0">
+  <span id="r-time" class="mono replay-only">0:00 / 0:00</span>
+  <select id="r-speed" class="replay-only" title="Replay speed">
     <option value="0.25">0.25&times;</option><option value="0.5">0.5&times;</option><option value="1" selected>1&times;</option>
     <option value="2">2&times;</option><option value="4">4&times;</option><option value="8">8&times;</option><option value="16">16&times;</option>
   </select>

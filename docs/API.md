@@ -791,6 +791,7 @@ and open `index.html`. On GitHub Pages, serving the repo root puts the viewer at
 | `index.html`, then **Open replay…** or drag a file onto the page | **Replay (local file)** | same, from a file on your computer; works from `file://` too |
 | `index.html?poll=URL&interval=5` | **Poll** | every `interval` seconds (default 5, minimum 0.5) fetch URL and apply the commands not seen before |
 | `index.html?server=http://host:8080` | **Live relay** | SSE client for a relay (5.9) |
+| `index.html?relay_port=4242` | **Live relay** | shorthand for `?server=http://localhost:4242`: SSE client for a relay on `localhost` port 4242 (1–65535) |
 | `index.html` served by the relay | **Live relay** | tries `api/events` on its own origin automatically |
 
 Also: `?hide=time,legend` / `?hide=all` start with those UI groups hidden. With no data source the page just waits (the failed same-origin
@@ -813,6 +814,8 @@ timing). A simulator can therefore drive the viewer just by appending lines and 
 different origin than the page, that host must send CORS headers. Latency = poll interval.
 
 ### 6.3 Live relay from a static page
+`?relay_port=4242` is shorthand for `?server=http://localhost:4242`: it connects to a relay on `localhost` at that port. The port must be a whole number from 1 to 65535; otherwise the page shows an error and does not connect. If both `?server=` and `?relay_port=` are given, `?server=` wins. As with `?server=`, `?replay=` and `?poll=` take precedence over `?relay_port=` when given.
+
 `?server=http://localhost:8080` works from any page origin **if the relay sends CORS headers (5.14)**. Browser limits (from vendor documentation;
 **not tested here on every browser**):
 

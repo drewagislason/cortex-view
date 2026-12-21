@@ -1,6 +1,6 @@
 /*
  * cortex-app.js - wires everything together:
- *   - data sources: live relay (?server= / same origin, SSE), ?poll=URL,
+ *   - data sources: live relay (?server= / ?relay_port= / same origin, SSE), ?poll=URL,
  *     replay files (?replay=URL, file picker, drag & drop)
  *   - the on-screen controls (time, view, layers, legend, replay bar)
  *   - window.cortex, the JavaScript API (same command format as the HTTP API)
@@ -587,11 +587,26 @@
         .then((t) => App.loadReplayText(t, replayUrl)).catch((e) => App.toast('Cannot load replay ' + replayUrl + ': ' + e.message));
     } else if (pollUrl) App.startPoll(pollUrl, params.get('interval') || 5);
     else if (server) App.connectLive(server, false);
+    else if (params.has('relay_port')) { // ?relay_port=4242: shorthand for ?server=http://localhost:4242 (?server= wins if both are given)
+      const base = relayPortBase(params.get('relay_port'));
+      if (base) App.connectLive(base, false);
+      else App.toast('Invalid relay_port "' + params.get('relay_port') + '": use a port number from 1 to 65535, e.g. ?relay_port=4242');
+    }
     else if (/^https?:$/.test(location.protocol)) App.connectLive('', true); // served by a relay? try same origin
     updateText();
   }
 
-  // ------------------------------------------------------------ window.cortex
+  /**
+   * ?relay_port=4242 is shorthand for ?server=http://localhost:4242.
+   * Returns the relay base URL, or null if the port is not a whole number from 1 to 65535.
+   */
+  function relayPortBase(value) {
+    const s = String(value == null ? '' : value);
+    if (!/^\d+$/.test(s)) return null;
+    const n = Number(s);
+    return n >= 1 && n <= 65535 ? 'http://localhost:' + n : null;
+  }
+
   root.cortex = {
     version: '0.1',
     /** Apply a command, or an array of commands, now. Returns the result(s). */

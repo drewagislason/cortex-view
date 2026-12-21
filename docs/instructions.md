@@ -54,6 +54,7 @@ behind Earth, a spacecraft, and a transmission Earth → Relay A → Mars, becau
 | Replay | `index.html?replay=demo/demo.ndjson` or the **Open replay…** button | a `.ndjson` file |
 | Poll | `index.html?poll=https://host/commands.ndjson&interval=5` | a file that you append to and re-upload (sftp is fine) |
 | Live | `index.html?server=http://localhost:8080` (or open the viewer from the relay itself) | a relay speaking [`API.md`](API.md) §4 |
+| Live | `index.html?relay_port=4242` | same as `?server=http://localhost:4242`: a relay on `localhost` port 4242 |
 
 Plus the browser console: `cortex.send({type:'view.set', data:{tilt:55}})`. Details of all modes, the file formats and `?hide=` are in API.md §5–6.
 
@@ -85,6 +86,8 @@ curl -X POST localhost:8080/api/transmissions -d '{"from":"earth","to":"mars"}' 
 ```
 
 ### Running the viewer from a different place than the relay
+For a relay on `localhost`, `?relay_port=4242` is shorthand for `?server=http://localhost:4242`. The port must be a whole number from 1 to 65535; otherwise the page shows an error and does not connect. If both `?server=` and `?relay_port=` are given, `?server=` wins.
+
 `?server=http://localhost:8080` works from any page if the relay sends CORS headers (the spec requires it). Browser limits, from vendor
 documentation, **not tested on every browser here**:
 

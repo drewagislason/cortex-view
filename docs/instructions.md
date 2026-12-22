@@ -116,9 +116,9 @@ Three replay files in `examples/` show the planets as they were seen from Earth 
 Open one with **Open replay&hellip;**, drop it onto the page, or serve the folder and open
 `index.html?replay=examples/cortex-view-7bc-jupiter-saturn.ndjson`. Each file contains the Sun, Earth, Mars, Jupiter and Saturn at daily
 positions from NASA/JPL DE431 (heliocentric ecliptic J2000), with lines of sight drawn from Earth to Mars, Jupiter and Saturn. The sim clock
-starts paused; choose a time scale (for example 10 d/s) or press play to move through the days. The play button
+starts paused, with the replay slider stopped at 0:00; choose a time scale (for example 10 d/s) or press play to move through the days. The play button
 in the playback bar at the bottom and the Space key pause and resume both the sim clock and
-the replay, so pausing stops the planets and the date, and resuming continues from the same moment at the chosen time scale. In the combined file the replay bar also
+the replay, so pausing stops the planets, the date and the replay slider, and resuming continues from the same moment at the chosen time scale. In the combined file the replay bar also
 jumps to the 20 Feb 6 BC grouping after 10 minutes of replay time and to the 4 Mar 6 BC Mars&ndash;Jupiter close pass after 20 minutes
 (drag the replay slider, or use a higher replay speed). Dates before 1582 are shown on the clock in the Julian calendar.
 
@@ -139,7 +139,8 @@ tests/relay-conformance.sh http://127.0.0.1:8080
   One tick is one second of playback at the current time scale: 1 second at 1&times; real time, 1 day at 1 d/s, 10 days at 10 d/s.
   Stepping works while paused or playing, in replay mode and in the real-time starting scene.
 * **Playback bar** (bottom): one play / pause button, which pauses and resumes the sim clock (and the replay, in replay mode); the Space key
-  does the same. In replay mode the bar also has restart, the replay slider, the replay time and the replay speed.
+  does the same. In replay mode the bar also has restart, the replay slider, the replay time and the replay speed. Restart goes back to the start and leaves the replay paused or playing as recorded in the file;
+  dragging the replay slider keeps the current paused or playing state.
   Outside replay mode only the play / pause button is shown.
 * **View settings in a replay:** opening or re-opening a replay applies the view, camera and layer settings stored in the file.
   After that, restarting the replay, scrubbing back to the beginning, or playing again after the end keeps the view settings you chose

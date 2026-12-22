@@ -280,7 +280,8 @@
       this.userRate = false; // a freshly opened replay uses the time scale recorded in the file
       this.freshScene(false);
       this.advanceReplay(first);
-      $('r-play').innerHTML = '&#10073;&#10073;';
+      // a replay whose clock starts paused (paused: true in the file) also starts with the replay timeline stopped
+      this.replay.playing = !this.scene.clock.paused;
       document.body.classList.toggle('has-replay', this.scene.ui.replay);
       this.emit('mode', this.mode);
       return true;
@@ -296,8 +297,20 @@
       }
     },
 
-    seekReplay(V) {
+    /** Set the paused state of both the sim clock and the replay timeline (they always pause and resume together). */
+    setReplayPaused(paused) {
       const R = this.replay; if (!R) return;
+      R.playing = !paused;
+      if (this.scene.clock.paused !== paused) this.apply({ type: 'clock.set', data: { paused } }, this.now(), 'local');
+    },
+
+    // opts.keepPaused (slider): keep the user's paused / playing state across the seek, even when the seek rebuilds the
+    // scene from the start and applies the file's clock commands again. Otherwise (restart, local sync) the seek ends in
+    // the paused state recorded in the file.
+    seekReplay(V, opts) {
+      const R = this.replay; if (!R) return;
+      const keepPaused = !!(opts && opts.keepPaused);
+      const wasPaused = this.scene.clock.paused || !R.playing;
       V = Math.max(R.first, Math.min(R.end, V));
       let saved = null;
       if (V < R.V) { // rewind: rebuild from the start
@@ -316,6 +329,8 @@
         }
         this.applyUi(); this.syncControls();
       }
+      if (keepPaused) this.setReplayPaused(wasPaused);
+      else R.playing = !this.scene.clock.paused; // follow the clock recorded in the file
       this.view.invalidate();
     },
 
@@ -325,6 +340,7 @@
       else if (this.mode === 'replay') { // local sync: go back to the replay's own clock, including its time scale
         this.userRate = false; this.resyncing = true;
         try { this.seekReplay(this.replay.V - 0.0001); } finally { this.resyncing = false; }
+        this.replay.playing = !this.scene.clock.paused;
         this.localClock = false;
       }
       else this.localClock = false;
@@ -541,7 +557,13 @@
       if (document.activeElement !== $('r-slider')) $('r-slider').value = Math.round(cur / tot * 1000);
       $('r-time').textContent = mmss(cur) + ' / ' + mmss(tot);
     }
-    $('r-play').innerHTML = isPaused() ? '&#9654;' : '&#10073;&#10073;';
+    // Only rewrite the icon when the paused state changes. Replacing the button's contents between mousedown and
+    // mouseup makes Safari (WebKit) drop the click, so a periodic rewrite would swallow ordinary clicks.
+    const rp = $('r-play'), rpPaused = isPaused() ? '1' : '0';
+    if (rp.dataset.paused !== rpPaused) {
+      rp.dataset.paused = rpPaused;
+      rp.textContent = rpPaused === '1' ? '▶' : '❙❙';
+    }
     App.updateInfo();
   }
   const mmss = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -638,8 +660,8 @@
 
     // replay bar
     $('r-play').onclick = () => togglePause();
-    $('r-restart').onclick = () => { if (App.replay) { App.seekReplay(App.replay.first); App.replay.playing = true; } }; // back to the start, as recorded in the file
-    $('r-slider').oninput = () => { const R = App.replay; if (R) App.seekReplay(R.first + (R.end - R.first) * (+$('r-slider').value / 1000)); };
+    $('r-restart').onclick = () => { if (App.replay) App.seekReplay(App.replay.first); }; // back to the start, paused or playing as recorded in the file
+    $('r-slider').oninput = () => { const R = App.replay; if (R) App.seekReplay(R.first + (R.end - R.first) * (+$('r-slider').value / 1000), { keepPaused: true }); };
     $('r-speed').onchange = () => { if (App.replay) App.replay.speed = +$('r-speed').value; $('r-speed').blur(); };
 
     // ?hide=time,legend  (local hide; commands can still change it later)
@@ -667,7 +689,8 @@
       const dt = perf - lastPerf; lastPerf = perf;
       if (document.hidden) return;
       const R = App.replay;
-      if (App.mode === 'replay' && R && R.playing) {
+      // the replay timeline moves only while the replay plays and the sim clock runs (one paused state for both)
+      if (App.mode === 'replay' && R && R.playing && !App.scene.clock.paused) {
         App.advanceReplay(Math.min(R.end, R.V + dt * R.speed));
         if (R.V >= R.end) R.playing = false;
         view.invalidate();

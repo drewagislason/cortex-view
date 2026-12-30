@@ -1,8 +1,9 @@
 # Cortex-View API Specification
 
-This document describes how to control Cortex-View with curl. It is based on cortex-view commit
-`27f7c0a` and [cortex-view-requirements.md](cortex-view-requirements.md). The file is named
-`cortex-view-api.md`; the requested spelling "cortext-view-api.md" was taken as a typo.
+Copyright (c) 2026 Drew Gislason
+Version 0.0.3
+
+This document describes how to control Cortex-View with curl.
 
 ## Contents
 
@@ -21,9 +22,6 @@ This document describes how to control Cortex-View with curl. It is based on cor
 13. [Requirement traceability](#13-requirement-traceability)
 
 ## 1. Status and connection
-
-Requirements: CV-API-1, CV-API-2, CV-API-3, CV-API-4, CV-API-12, CV-UI-1, CV-API-18, CV-UI-26,
-CV-UI-27, CV-UI-28, CV-UI-30
 
 Cortex-View is a model/view/controller display. Cortex-Sim or a person sends commands to a relay,
 and the relay forwards them to the browser with Server-Sent Events (SSE). The browser also computes

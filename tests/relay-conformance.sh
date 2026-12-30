@@ -1,13 +1,34 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Drew Gislason
+#
+# First milestone (Node 18+, curl):
+#   tests/relay-conformance.sh --objects [http://127.0.0.1:9171]
+#   tests/relay-conformance.sh --loopback
+#
+# Broader legacy checks:
 # tests/relay-conformance.sh - checks that an HTTP relay follows API.md v0.2. bash + curl only.
 #
-#   tests/relay-conformance.sh [http://127.0.0.1:8080]
+#   tests/relay-conformance.sh [http://127.0.0.1:9171]
 #
 # Run it against a FRESH relay (it adds objects named conf-* and ends by restoring the state it saved). Exit code 0 = all passed.
-BASE="${1:-http://127.0.0.1:8080}"
+case "${1:-}" in
+  --objects|--loopback)
+    DIR="$(cd "$(dirname "$0")" && pwd)"
+    exec node "$DIR/objects-conformance.js" "$@"
+    ;;
+esac
+BASE="${1:-http://127.0.0.1:9171}"
 pass=0; fail=0
-ok()   { pass=$((pass+1)); printf '  ok    %s\n' "$1"; }
-bad()  { fail=$((fail+1)); printf '  FAIL  %s\n        %s\n' "$1" "${2:-}"; }
+# Legacy checks belong to the broader API; identify object checks where possible.
+tag() {
+  case "$1" in
+    *delete*|*DELETE*) printf '[CV-API-6,CV-UI-15] ';;
+    *PUT\ object*|*object*) printf '[CV-API-6,CV-OBJ-1] ';;
+    *) printf '[CV-RLY-1] ';;
+  esac
+}
+ok()   { pass=$((pass+1)); printf '  ok    %s%s\n' "$(tag "$1")" "$1"; }
+bad()  { fail=$((fail+1)); printf '  FAIL  %s%s\n        %s\n' "$(tag "$1")" "$1" "${2:-}"; }
 check() { # check "name" "actual" "expected-substring"
   case "$2" in *"$3"*) ok "$1";; *) bad "$1" "expected to contain: $3 / got: $2";; esac
 }

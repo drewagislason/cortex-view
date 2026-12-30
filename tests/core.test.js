@@ -73,7 +73,7 @@ test('orbit: default Sun period, gm, ref phase, central moon', () => {
   assert.ok(!put(s, { id: 'bad2', kind: 'moon', orbit: { ref: 'ra' } }).ok);                  // ref must point at real elements
 });
 
-test('motion commands: static, waypoint append, path replace, one motion per command', () => {
+test('[CV-OBJ-5,CV-OBJ-7] motion commands: static, waypoint append, path replace, one motion per command', () => {
   const s = new C.Scene(0);
   ok(put(s, { id: 'c', kind: 'craft', pos: { x: 1, y: 2 } }));
   assert.deepStrictEqual(s.position('c', 0), { x: 1, y: 2, z: 0 });
@@ -86,7 +86,7 @@ test('motion commands: static, waypoint append, path replace, one motion per com
   assert.ok(!put(s, { id: 'c', t: 5 }).ok);
 });
 
-test('validation: typos, kinds, colors, new object needs kind and motion', () => {
+test('[CV-API-26,CV-TST-2] validation: typos, kinds, colors, new object needs kind and motion', () => {
   const s = new C.Scene(0);
   const r = put(s, { id: 'x', knd: 'planet' });
   assert.ok(!r.ok); assert.strictEqual(r.error.field, 'knd');
@@ -140,7 +140,7 @@ test('transmission: light time computed from positions; explicit duration wins',
   assert.ok(!s.apply({ type: 'transmission.start', data: { from: 'a', to: 'nope' } }, 0).ok);
 });
 
-test('links, flash effect, delete cascade', () => {
+test('[CV-API-6,CV-UI-15] links, flash effect, delete cascade', () => {
   const s = new C.Scene(0);
   ok(put(s, { id: 'a', kind: 'planet', pos: { x: 0, y: 0 } })); ok(put(s, { id: 'b', kind: 'relay', pos: { x: 1, y: 0 } }));
   ok(s.apply({ type: 'link.put', data: { id: 'l', from: 'a', to: 'b', state: 'up' } }, 0));
@@ -423,4 +423,16 @@ test('command envelope: optional client stamp is ignored on apply', () => {
   const r = s.apply({ seq: 1, wall: '2026-12-30T17:50:13Z', wall_ms: 1798653013000, client: 'curl', type: 'object.put', data: { id: 'mars', kind: 'planet', pos: { x: 1.5, y: 0, z: 0 } } }, 0);
   assert.equal(r.ok, true);
   assert.equal(s.objects.has('mars'), true);
+});
+
+test('[CV-UI-3,CV-UI-15,CV-OBJ-1] object add and delete: remove the last object and add it again', () => {
+  const s = new C.Scene(Date.now());
+  s.apply({ type: 'reset', data: { all: true } }, Date.now());
+  ok(put(s, { id: 'm1', kind: 'planet', name: 'Starship 46', pos: { x: 1, y: 2 } }));
+  assert.strictEqual(s.objects.get('m1').name, 'Starship 46');
+  ok(s.apply({ type: 'object.delete', data: { id: 'm1' } }, Date.now()));
+  assert.strictEqual(s.objects.size, 0);
+  assert.strictEqual(s.apply({ type: 'object.delete', data: { id: 'm1' } }, Date.now()).ok, false);
+  ok(put(s, { id: 'm1', kind: 'craft', pos: { x: 0, y: 0 } }));
+  assert.strictEqual(s.objects.get('m1').kind, 'craft');
 });

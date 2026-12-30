@@ -86,8 +86,8 @@ over http(s) because browsers do not let `file://` pages fetch files.
 
 The demo shows Earth, Moon, Mars (with a simple and a detailed sprite that swap as you zoom),
 Jupiter and Ganymede, two relays 120° ahead and behind Earth, a spacecraft, and a transmission
-Earth → Relay A → Mars, because the direct Earth–Mars link is "blocked by the Sun". **The orbits
-are made-up examples, not real ephemeris.**
+Earth → Relay A → Mars, because the direct Earth–Mars link is "blocked by the Sun".
+**The orbits are made-up examples, not real ephemeris.**
 
 ## Three ways to feed the viewer
 
@@ -143,9 +143,13 @@ Three replay files in `examples/` show the planets as they were seen from Earth 
 
 | File | Opens at |
 |---|---|
-| `examples/cortex-view-7bc-jupiter-saturn.ndjson` | 5 Dec 7 BC, Jupiter and Saturn in conjunction (1&deg;03' apart) |
-| `examples/cortex-view-6bc-mars-jupiter-saturn.ndjson` | 20 Feb 6 BC, Mars, Jupiter and Saturn grouped within about 6.5&deg; |
-| `examples/cortex-view-7bc-6bc-conjunctions.ndjson` | one timeline from Nov 7 BC to Mar 6 BC, opening at the Dec 7 BC conjunction |
+| `examples/cortex-view-7bc-jupiter-saturn.ndjson` | 5 Dec 7 BC (1) |
+| `examples/cortex-view-6bc-mars-jupiter-saturn.ndjson` | 20 Feb 6 BC (2) |
+| `examples/cortex-view-7bc-6bc-conjunctions.ndjson` | Dec 7 BC (3) |
+
+1. Jupiter and Saturn in conjunction (1&deg;03' apart).
+2. Mars, Jupiter and Saturn grouped within about 6.5&deg;.
+3. One timeline from Nov 7 BC to Mar 6 BC, opening at the Dec 7 BC conjunction.
 
 Open one with **Open replay&hellip;**, drop it onto the page, or serve the folder and open
 `index.html?replay=examples/cortex-view-7bc-jupiter-saturn.ndjson`. Each file contains the Sun,

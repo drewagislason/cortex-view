@@ -6,9 +6,6 @@ Version 0.1.0
 
 Copyright (c) 2026 Drew Gislason
 
-> Relay not built yet; steps follow the proposed CLI spec and will be confirmed when Rusty's relay
-> lands.
-
 ## 1 - Overview
 
 Cortex-View is a browser display for the solar system and other objects in it. The cortex-view-relay
@@ -38,7 +35,7 @@ relay/target/release/cortex-view-relay --version
 The binary is `cortex-view/relay/target/release/cortex-view-relay`. The last command prints:
 
 ```text
-cortex-view-relay v0.1.0
+cortex-view-relay 0.1.0
 ```
 
 Optionally, copy the binary to `~/bin`:
@@ -60,17 +57,14 @@ relay/target/release/cortex-view-relay --web .
 
 If you copied the relay to `~/bin`, start it from the same folder with `cortex-view-relay --web .`.
 The `--web` option names the folder containing `index.html` and `web/`. Without it, the relay uses
-the current folder if that folder contains `index.html`.
+the current folder if that folder contains `index.html`. Otherwise, if the binary is still under
+`relay/target/`, the relay uses the repository root that contains that binary.
 
 The relay prints its startup message and runs in the foreground:
 
 ```text
-cortex-view-relay v0.1.0
-Mode: loopback
-Listening on http://127.0.0.1:9171/
-Listening on http://[::1]:9171/
-Viewer: /Users/drew/cortex-view
-Press Ctrl-C to stop.
+cortex-view-relay 0.1.0 listening on http://127.0.0.1:9171 and http://[::1]:9171
+serving the viewer from .
 ```
 
 Only this computer can connect to these addresses. Leave the relay running and open a second
@@ -83,7 +77,7 @@ lsof -nP -iTCP:9171 -sTCP:LISTEN
 The output shows two `LISTEN` entries for the relay, one for `127.0.0.1:9171` and one for
 `[::1]:9171`. Use this second terminal for the curl commands below.
 
-To stop the relay, press Ctrl-C in its terminal. It prints `cortex-view-relay stopped.` and exits.
+To stop the relay, press Ctrl-C in its terminal. The relay exits without printing a message.
 The relay keeps its objects only in memory, so each new start begins with an empty scene.
 
 ## 4 - Open the Viewer
@@ -97,16 +91,25 @@ You can also open `index.html` directly. From the `cortex-view` root folder:
 open -a Safari index.html
 ```
 
-A file opened this way does not connect to the relay and shows the built-in solar system. Add the
-relay port to the end of the address in the browser and press Return:
+A file opened this way connects automatically to `http://localhost:9171`, with no parameters needed
+in its address. If the relay is not running, the page shows the built-in solar system and
+**demo**, and retries every 2.5 seconds. Once the relay starts, the page connects and switches to
+**LIVE** by itself. If the relay stops later, the page shows **reconnecting…** and reloads the
+scene when the relay is back.
+
+To use a relay started on another port, for example with `--port 9271`, add the port to the end of
+the address in the browser and press Return:
 
 ```text
-file:///Users/drew/cortex-view/index.html?relay_port=9171
+file:///Users/drew/cortex-view/index.html?relay_port=9271
 ```
 
-Keep your own file path. `?relay_port=9171` connects to `http://localhost:9171`. You can give the
-full address instead with `?server=http://127.0.0.1:9171`. Both Brave and DuckDuckGo accept the
-same parameters.
+Keep your own file path. `?relay_port=9271` connects to `http://localhost:9271`. The port must be a
+whole number from 1 to 65535; otherwise the page shows an error and does not connect. You can give
+the full address instead with `?server=http://127.0.0.1:9271`. If both are given, `?server=` wins.
+Both Brave and DuckDuckGo accept the same parameters. The parameters `?replay=` and `?poll=` use a
+replay or a command file instead of the live relay, and they take precedence over `?server=` and
+`?relay_port=`.
 
 Safari note: Safari blocks an HTTPS page from connecting to a plain HTTP relay, and may block a
 `file://` page too. If a directly opened file does not show **LIVE**, use <http://127.0.0.1:9171/>.
@@ -126,11 +129,13 @@ curl -sS -X PUT http://127.0.0.1:9171/api/objects/mars \
 The relay answers with HTTP `202 Accepted` and prints:
 
 ```json
-{"ok":true,"seq":1,"type":"object.put","id":"mars"}
+{"id":"mars","ok":true,"seq":1,"type":"object.put"}
 ```
 
 `seq` counts the changes made since the relay started, so it is higher than 1 if you have already
-made other changes.
+made other changes. This milestone can only add and delete objects. If you add an object whose
+identifier already exists, the relay returns HTTP `409 Conflict` with the error code
+`already_exists` and keeps the existing object.
 
 Watch the browser. Without reloading, a red-orange planet appears with the label **Mars**, and the
 view adjusts to show it.
@@ -146,15 +151,21 @@ curl -sS -X DELETE http://127.0.0.1:9171/api/objects/mars
 The relay answers with HTTP `202 Accepted` and prints:
 
 ```json
-{"ok":true,"seq":2,"type":"object.delete","id":"mars"}
+{"id":"mars","ok":true,"seq":2,"type":"object.delete"}
 ```
 
 Mars and its label disappear from the browser immediately, leaving the empty scene. Deleting the
-same object again returns an error with the code `not_found`.
+same object again returns HTTP `404 Not Found` with the error code `not_found`.
 
 ## 7 - Troubleshooting
 
-**Port in use.** The relay exits with `Cannot listen on 127.0.0.1:9171: address already in use`.
+**Port in use.** The relay exits with a message like this:
+
+```text
+cortex-view-relay: cannot listen on 127.0.0.1:9171: Address already in use (os error ...)
+```
+
+The number inside `(os error ...)` depends on the operating system.
 Run `lsof -nP -iTCP:9171 -sTCP:LISTEN` to see which program has the port, and stop that program or
 use the relay that is already running.
 
@@ -166,10 +177,15 @@ curl -sS -g 'http://[::1]:9171/api'
 
 The `-g` option turns off curl's special meaning of square brackets.
 
-**Page does not update.** Check that the status at the top left shows **LIVE**. If you opened
-`index.html` as a file, make sure the address includes `?relay_port=9171`, or open
-<http://127.0.0.1:9171/>. Check that curl returned `"ok":true`, then reload the page. If the relay
-was started outside the repository root, start it again with `--web` pointing to that folder.
+**Page does not update.** Check that the status at the top left shows **LIVE**. The relay runs on
+port `9171` unless you start it with `--port`. A `file://` copy of `index.html` connects to
+`http://localhost:9171` automatically; open it with no parameters after `index.html`. If you started
+the relay on another port, add `?relay_port=` and that port to the address. Remove any `?replay=`
+or `?poll=` parameters, because those modes do not show live changes. You can also open
+<http://127.0.0.1:9171/>. If the page was opened before the relay started, wait a few seconds for it
+to connect automatically. Check that curl returned `"ok":true`, then reload the page. If the page
+or its script files are missing because the relay serves the wrong folder, start it again with
+`--web` pointing to the repository root.
 
 **Connection refused.** Curl prints `Failed to connect` when no relay is listening. Start the relay
 as in section 3, and check that the URL uses port `9171`.

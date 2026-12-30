@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Drew Gislason */
 // Unit tests for web/cortex-core.js.   Run:  node --test tests/
 'use strict';
 const test = require('node:test');
@@ -401,4 +402,25 @@ test('clock: one tick is one second of playback at the current time scale (- and
   assert.strictEqual(s.clock.paused, true);            // stepping does not change paused
   ok(s.apply({ type: 'clock.set', data: { rate: '-10d/s' } }, 0));
   near(tick(s), 864000);                               // negative rates: tick size is the magnitude
+});
+
+test('snapshot: canonical object with null optional fields inside orbit loads cleanly', () => {
+  const s = new C.Scene(0);
+  const r = s.loadSnapshot({
+    objects: [
+      { id: 'sun', kind: 'star', name: 'Sun', label: null, image: null, pos: { x: 0, y: 0, z: 0 } },
+      { id: 'earth', kind: 'planet', name: 'Earth', label: null, image: null,
+        orbit: { a: 1, e: 0, i: 0, raan: 0, argp: 0, m0: 0, epoch: 0, period: 31558118.4, gm: null, central: null, ref: null, phase_deg: null } }
+    ]
+  }, 0);
+  assert.equal(r.ok, true);
+  assert.equal(s.objects.size, 2);
+  assert.ok(s.position('earth', 0));
+});
+
+test('command envelope: optional client stamp is ignored on apply', () => {
+  const s = new C.Scene(0);
+  const r = s.apply({ seq: 1, wall: '2026-12-30T17:50:13Z', wall_ms: 1798653013000, client: 'curl', type: 'object.put', data: { id: 'mars', kind: 'planet', pos: { x: 1.5, y: 0, z: 0 } } }, 0);
+  assert.equal(r.ok, true);
+  assert.equal(s.objects.has('mars'), true);
 });

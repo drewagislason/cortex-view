@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2026 Drew Gislason
+ *
  * cortex-core.js - the scene model of the Cortex viewer. NO DOM in here.
  *
  *   - time helpers (ISO 8601, durations, friendly rates like "1h/s")
@@ -322,7 +324,7 @@
         let data = cmd.data;
         if (data === undefined) { // flat form: {"type":..., "id":..., ...}
           data = {};
-          for (const k of Object.keys(cmd)) if (['type', 'seq', 'wall', 'wall_ms', 'sim_t'].indexOf(k) < 0) data[k] = cmd[k];
+          for (const k of Object.keys(cmd)) if (['type', 'seq', 'wall', 'wall_ms', 'sim_t', 'client'].indexOf(k) < 0) data[k] = cmd[k];
         }
         if (!isObj(data)) throw new CommandError('invalid_command', '"data" must be an object');
         const h = this['cmd_' + cmd.type.replace(/\./g, '_')];
@@ -691,7 +693,7 @@
         // objects: those that others depend on (orbit central / ref) first
         const objs = list('objects').map((o, k) => { if (!isObj(o)) throw bad('objects[' + k + ']', 'must be an object'); return o; });
         // null means "not set" for these fields in a snapshot (label/image: null = none, which is the default)
-        const strip = (o) => { const c = {}; for (const k of Object.keys(o)) if (o[k] !== null) c[k] = o[k]; return c; };
+        const strip = (o) => { const c = {}; for (const k of Object.keys(o)) if (o[k] !== null) c[k] = (k === 'orbit' && isObj(o[k])) ? strip(o[k]) : o[k]; return c; };
         const pending = objs.slice(), done = new Set();
         let guard = 0;
         while (pending.length) {

@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2026 Drew Gislason
+ *
  * cortex-app.js - wires everything together:
  *   - data sources: live relay (?server= / ?relay_port= / same origin, SSE), ?poll=URL,
  *     replay files (?replay=URL, file picker, drag & drop)
@@ -19,6 +21,8 @@
     [3600, '1 h/s'], [21600, '6 h/s'], [86400, '1 d/s'], [864000, '10 d/s'], [2592000, '30 d/s'], [31557600, '1 yr/s'],
   ];
   const REPLAY_TAIL_MS = 20000; // replay keeps running this long after the last event
+  const DEFAULT_RELAY = 'http://localhost:9171';
+  const RETRY_DELAY_MS = 2500;
 
   const App = {
     scene: null,
@@ -39,7 +43,7 @@
     view: null,
     selected: null,
     autoFitDue: 0, lastObjCount: -1,
-    _es: null, _poll: null, _pollState: null, eventCount: 0,
+    _es: null, _retryTimer: null, _liveAuto: false, _liveOpened: false, _poll: null, _pollState: null, eventCount: 0,
 
     // ----- time
     now() { return this.mode === 'replay' && this.replay ? this.replay.V : Date.now() + (this.mode === 'live' ? this.offset : 0); },
@@ -83,7 +87,7 @@
         this.emit('effect', r.effect);
       }
       if (type.indexOf('ui.') === 0 || type === 'reset') this.applyUi();
-      if (type.indexOf('view.') === 0 || type === 'object.delete') this.syncControls();
+      if (type.indexOf('view.') === 0 || type === 'object.put' || type === 'object.delete') this.syncControls();
       if (this.view) this.view.invalidate();
       return r;
     },
@@ -179,27 +183,50 @@
 
     stopSources() {
       if (this._es) { this._es.close(); this._es = null; }
+      if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
       if (this._poll) { clearTimeout(this._poll); this._poll = null; }
       this._pollState = null;
       this.replay = null;
       this.connState = '';
+      this._liveAuto = false;
+      this._liveOpened = false;
     },
 
     // ----- live relay (SSE)
-    connectLive(base, auto) {
+    connectLive(base, auto, opts) {
+      const keepScene = !!(opts && opts.keepScene);
+      const wasOpened = !!(opts && opts.wasOpened);
       this.stopSources();
       this.mode = 'live'; this.serverBase = (base || '').replace(/\/+$/, ''); this.offset = 0;
-      this.connState = 'connecting'; this.modeInfo = this.serverBase || location.host;
-      // keep the built-in default scene until the relay actually answers (a static host has no relay)
-      if (!this.defaultScene) this.freshScene(false);
-      let opened = false;
+      this._liveAuto = !!auto; this._liveOpened = wasOpened;
+      this.connState = (auto && !wasOpened) ? 'waiting' : (wasOpened ? 'retry' : 'connecting');
+      this.modeInfo = this.serverBase || location.host;
+      // keep the built-in default scene until the relay actually answers (static host or unstarted local relay)
+      if (!this.defaultScene && !keepScene) this.freshScene(false);
+      const scheduleRetry = () => {
+        if (this._retryTimer) return;
+        this._retryTimer = setTimeout(() => {
+          this._retryTimer = null;
+          this.connectLive(this.serverBase, this._liveAuto, { keepScene: true, wasOpened: this._liveOpened });
+        }, RETRY_DELAY_MS);
+      };
       let es;
       try { es = new EventSource(this.serverBase ? this.serverBase + '/api/events' : 'api/events'); }
-      catch (e) { this.toast('Cannot connect: ' + e.message); this.mode = 'idle'; return; }
+      catch (e) {
+        if (this._liveAuto && !this._liveOpened) {
+          this.connState = 'waiting';
+          if (this.serverBase) scheduleRetry();
+          else { this.mode = 'idle'; this.modeInfo = ''; }
+        } else {
+          this.toast('Cannot connect: ' + e.message); this.mode = 'idle';
+        }
+        return;
+      }
       this._es = es;
       this.lastSeq = null; this.legacyBacklog = false;
       es.addEventListener('hello', (e) => {
-        opened = true; this.connState = 'open';
+        if (this._es !== es) return;
+        this._liveOpened = true; this.connState = 'open';
         let h = {}; try { h = JSON.parse(e.data); } catch (x) { /* ignore */ }
         if (isFinite(h.server_wall_ms)) this.offset = h.server_wall_ms - Date.now();
         this.lastSeq = null;
@@ -207,23 +234,39 @@
         this.legacyBacklog = h.backlog !== undefined && !(typeof h.api_version === 'string' && parseFloat(h.api_version) >= 0.2);
         if (this.legacyBacklog || this.defaultScene) this.freshScene(true); // relay data replaces the default scene
         this.emit('mode', this.mode);
+        updateText();
       });
       es.addEventListener('snapshot', (e) => {
+        if (this._es !== es) return;
         let snap; try { snap = JSON.parse(e.data); } catch (x) { return; }
+        this._liveOpened = true; this.connState = 'open';
         this.legacyBacklog = false;
         this.liveSnapshot(snap);
+        updateText();
       });
       es.addEventListener('event', (e) => {
+        if (this._es !== es) return;
         let ev; try { ev = JSON.parse(e.data); } catch (x) { return; }
         if (ev && (ev.type === 'scene.replace' || ev.type === 'snapshot')) { this.liveEventSnapshotCmd(ev); return; }
         this.liveEvent(ev);
       });
       es.onerror = () => {
+        if (this._es !== es) return;
         if (es.readyState === 2 /* CLOSED */) {
-          this._es = null; this.connState = '';
-          if (auto && !opened) { this.mode = 'idle'; this.modeInfo = ''; this.emit('mode', this.mode); } // no relay here: that's fine
-          else { this.mode = 'idle'; this.toast('Live connection closed (' + (this.serverBase || location.host) + ')'); this.emit('mode', this.mode); }
-        } else this.connState = 'retry';
+          es.close(); this._es = null;
+          // Static http(s) host with no relay: stop quietly on the built-in scene.
+          if (this._liveAuto && !this._liveOpened && !this.serverBase) {
+            this.connState = ''; this.mode = 'idle'; this.modeInfo = '';
+            this.emit('mode', this.mode);
+          } else {
+            // Local relay not started yet, or relay restarted (WebKit closes EventSource on disconnect): retry quietly.
+            this.connState = (this._liveAuto && !this._liveOpened) ? 'waiting' : 'retry';
+            scheduleRetry();
+          }
+        } else {
+          this.connState = (this._liveAuto && !this._liveOpened) ? 'waiting' : 'retry';
+        }
+        updateText();
       };
     },
 
@@ -503,13 +546,19 @@
     // status
     const pill = $('pill');
     let txt = 'no source', cls = 'pill warn';
-    if (App.mode === 'live') { txt = App.connState === 'open' ? '\u25cf LIVE' : (App.connState === 'retry' ? 'reconnecting\u2026' : 'connecting\u2026'); cls = App.connState === 'open' ? 'pill live' : 'pill warn'; }
+    if (App.mode === 'live') {
+      if (App.connState === 'open') { txt = '\u25cf LIVE'; cls = 'pill live'; }
+      else if (App.connState === 'waiting') { txt = 'demo'; cls = 'pill'; }
+      else if (App.connState === 'retry') { txt = 'reconnecting\u2026'; cls = 'pill warn'; }
+      else { txt = 'connecting\u2026'; cls = 'pill warn'; }
+    }
     else if (App.mode === 'poll') { const p = App._pollState; txt = 'POLL ' + (p ? p.every : '') + 's' + (p && p.ok === false ? ' \u26a0' : ''); cls = p && p.ok === false ? 'pill warn' : 'pill live'; }
     else if (App.mode === 'replay') { txt = 'REPLAY'; cls = 'pill replay'; }
     pill.textContent = txt; pill.className = cls;
     let info = App.modeInfo || (App.mode === 'idle' ? 'Open a replay file, or add ?replay=, ?poll= or ?server= to the URL' : '');
+    if (App.mode === 'live' && App.connState === 'waiting') info = 'waiting for relay (' + (App.serverBase || location.host) + ')';
     if (App.mode === 'poll' && App._pollState) { const p = App._pollState; info += p.ok === false ? '  \u2014 ' + p.err : (p.last ? '  \u2014 updated ' + p.last : ''); }
-    if (App.mode !== 'idle') info += '  \u00b7  ' + App.eventCount + ' cmds';
+    if (App.mode !== 'idle' && !(App.mode === 'live' && App.connState === 'waiting')) info += '  \u00b7  ' + App.eventCount + ' cmds';
     $('srcinfo').textContent = info; $('srcinfo').title = info;
     // clock
     $('clock-date').textContent = fmtClockDate(sc, wall);
@@ -719,6 +768,7 @@
       else App.toast('Invalid relay_port "' + params.get('relay_port') + '": use a port number from 1 to 65535, e.g. ?relay_port=4242');
     }
     else if (/^https?:$/.test(location.protocol)) App.connectLive('', true); // served by a relay? try same origin
+    else if (location.protocol === 'file:') App.connectLive(DEFAULT_RELAY, true); // opened locally? quietly try default relay
     updateText();
   }
 

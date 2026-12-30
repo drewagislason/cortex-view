@@ -1,7 +1,5 @@
 # Cortex-View API Specification
 
-2026/12/30 rev2
-
 This document describes how to control Cortex-View with curl. It is based on cortex-view commit
 `27f7c0a` and [cortex-view-requirements.md](cortex-view-requirements.md). The file is named
 `cortex-view-api.md`; the requested spelling "cortext-view-api.md" was taken as a typo.

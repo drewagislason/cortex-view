@@ -27,25 +27,19 @@ Cortex-View is a model/view/controller display. Cortex-Sim or a person sends com
 and the relay forwards them to the browser with Server-Sent Events (SSE). The browser also computes
 positions, orbits and drawing.
 
-**Implementation status.** At commit `27f7c0a`, the repository contains the browser viewer and the
-relay contract in [API.md](API.md) (v0.2). That document says the HTTP relay is "specified, not
-built yet", and there is no relay source in the repository. This document describes command behavior
-implemented by the viewer in `web/cortex-core.js` and `web/cortex-app.js`, together with the HTTP
-endpoints defined by that existing relay contract. They are marked **Existing v0.2**. Every section
-marked **Proposed (not yet implemented)** is a new design and neither the viewer nor the existing
-relay contract supports it.
-
-The suggested relay address is `127.0.0.1:8080`. The contract lists these relay options: `--listen
+The suggested relay address is `127.0.0.1:9171`. The contract lists these relay options: `--listen
 ADDR` (or environment variable `CORTEX_LISTEN`), `--record FILE`, `--web DIR`, and optionally
 `--load FILE`, `--images-dir DIR` and `--cors-origin ORIGIN`.
 
 Use this base URL in a shell, then copy the examples in order:
 
 ```bash
-export CV=http://localhost:8080
+export CORTEX_VIEW=http://localhost:9171
 ```
 
-Open the viewer served by the relay at `http://localhost:8080/`. A separately hosted viewer can
+If you frequen
+
+Open the viewer served by the relay at `http://localhost:9171/`. A separately hosted viewer can
 connect with these URL parameters:
 
 | Viewer URL | Behavior |

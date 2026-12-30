@@ -1,0 +1,13 @@
+# Copyright (c) 2026 Drew Gislason
+[package]
+name = "cortex-view-relay"
+version = "0.1.0"
+edition = "2024"
+description = "Cortex-View relay: serves the Cortex-View REST API and live updates to the browser"
+license = "MIT"
+publish = false
+
+[dependencies]
+# JSON parsing and writing. serde_json is the de facto standard JSON crate; it keeps the
+# original text of numbers and rejects NaN/Infinity, which the API requires.
+serde_json = "1"

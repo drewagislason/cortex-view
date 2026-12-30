@@ -1,15 +1,16 @@
 # Cortex-View Requirements
 
-2026/12/30 rev5
+2026/12/30 rev6
 
-The key words **SHALL**, **SHOULD** and **WILL** in this document are to be interpreted as follows,
-similar to the key words in RFC 2119:
+The key words **SHALL**, **SHOULD**, **WILL** and **MAY** in this document are to be interpreted
+as follows, similar to the key words in RFC 2119:
 
 * **SHALL**: This word means that the requirement is mandatory; **SHALL NOT** means that it is
   prohibited.
 * **SHOULD**: This word means that the requirement is recommended or is a goal.
 * **WILL**: This word means a statement of fact or intent, for example what an outside system does,
   or a declaration.
+* **MAY**: This word means that the feature is optional or permitted.
 
 This is the start of formal requirements while the project is still being tried, built and fixed.
 
@@ -87,8 +88,9 @@ The API is how the Cortex-View is controlled.
     * CV-API-2: The view is controlled by Cortex-Sim or a human (e.g. via curl or another app)
 * CV-API-3: REST API is available via Curl
     * CV-API-4: Examples provided in documentation
-* CV-API-5: For now, all communication is plain text
-    * Note: TLS and other secure communication are future features
+* CV-API-5: Communication SHALL use plain text in loopback and LAN modes; an internet mode with TLS
+  MAY be supported later
+    * Note: See [Relay Requirements](#relay-requirements)
 * CV-API-6: All visual elements of the Cortex-View SHALL be added/deleted/modified via API
 * CV-API-7: Time given/received in DTN
 * CV-API-8: The API SHALL also support giving/receiving time in UTC, ISO 8601, with optional
@@ -103,7 +105,7 @@ The API is how the Cortex-View is controlled.
     * CV-API-10: Cortex-View SHALL be able to convert between local time and Zulu time
     * CV-API-11: Everything internally is DTN Time (applicable across the solar system)
 * CV-API-12: Cortex-View SHALL support control within a single computer
-    * A local Rust binary, made by Rusty, serves the REST API on a local port
+    * See [Relay Requirements](#relay-requirements) for the relay that serves the REST API
 * CV-API-13: Add object, update object, delete object by object name
 * CV-API-14: Delete all objects
 * CV-API-15: Get/Set DTN
@@ -123,6 +125,69 @@ The API is how the Cortex-View is controlled.
 * CV-API-30: The API SHALL use Semantic Versioning (major.minor.patch, <https://semver.org>).
 * CV-API-32: Internally, time is DTN time, a signed 64-bit number of milliseconds since 2000-01-01
   00:00:00 UTC (the RFC 9171 epoch); a DTN timestamp of 0 means that the time is unknown
+
+## Relay Requirements
+
+Note: The plan is (1) to get things fully working with loopback first, (2) then to get things fully
+working on the LAN, and (3) to work on internet access later. The approach and hosting for internet
+access will be planned then; nothing about it is planned in detail now.
+
+* CV-RLY-1: The Cortex-View relay WILL be a local Rust binary, built by Rusty, and SHALL serve the
+  Cortex-View REST API defined in [docs/cortex-view-api.md](cortex-view-api.md)
+* CV-RLY-2: The relay SHALL run on macOS and Linux
+    * Note: Static-hosted replay does not require the relay; see CV-RPL-10
+* CV-RLY-3: One relay program SHALL provide loopback and LAN listening modes; LAN mode SHALL use
+  the same code as loopback mode with additional features enabled
+* CV-RLY-21: The relay MAY support an internet mode using TLS
+
+### Listening Modes
+
+* CV-RLY-4: Loopback mode SHALL be the default and SHALL listen on both `127.0.0.1:9171` and
+  `[::1]:9171` when no listen address is given
+* CV-RLY-5: In loopback mode, the relay SHALL use plain HTTP without authentication and SHALL NOT be
+  reachable from other machines
+* CV-RLY-6: The relay SHALL enter LAN mode only when the operator gives an explicit option, and
+  SHALL then listen on one or more LAN addresses; the default port SHALL be 9171
+* CV-RLY-7: In LAN mode, the relay SHALL support an optional password; when a password is required
+  for access, the relay SHALL reject requests without the correct password
+* CV-RLY-10: The relay SHALL allow the listen address or addresses and the port to be configured on
+  the command line
+    * Note: For example, `--listen 127.0.0.1:9171,[::1]:9171`; the exact flags are defined by the
+      implementation
+* CV-RLY-11: If a requested port is in use, the relay SHALL fail to start with an error message that
+  names the address and port, and SHALL NOT select another port
+
+### Access Control and Protection
+
+* CV-RLY-12: In LAN mode, the relay SHALL allow viewing access and writing access to be configured
+  separately
+    * Note: Viewing access means reading the scene and streaming updates; writing access means any
+      PUT, POST or DELETE that changes the scene
+* CV-RLY-14: In LAN mode, the relay SHALL allow viewing to be configured as public or
+  password-protected
+* CV-RLY-19: In LAN mode, the relay SHOULD allow cross-origin browser access only for origins in a
+  CORS allowlist
+
+### Future: internet mode (to be planned)
+
+These are notes for later planning, not requirements.
+
+* The internet mode could be enabled only by an explicit option.
+* The internet mode could require TLS and authentication credentials, and refuse to start without
+  them. The relay itself or a reverse proxy could provide TLS.
+* Every write in internet mode could require valid writing credentials. Viewing could be public or
+  password-protected.
+* HTTP Basic authentication over TLS could be used initially, with API tokens for Cortex-Sim and
+  scripts added later.
+* The internet mode could enforce a maximum request size and rate limits, and reject requests that
+  exceed them.
+* Cross-origin browser access in internet mode could be limited to a configurable CORS allowlist,
+  without sending `*` as the CORS origin.
+* The live update stream could deliver each update through a reverse proxy without buffering. For
+  example, Server-Sent Events (SSE) need response buffering disabled.
+* Hosting the internet relay needs a server or VPS, because static web hosting cannot run it.
+* Named scenes or channels are a possible future feature.
+* Persisting scenes to disk is a possible future feature.
 
 ## Object Requirements
 
